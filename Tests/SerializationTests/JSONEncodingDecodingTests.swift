@@ -1150,7 +1150,7 @@ struct JSONEncodingDecodingTests {
     }
     
 #if !os(Windows)
-    @Test
+    @Test(.disabled("Overflows the stack on FreeBSD and Android; needs a thread with a larger stack"))
     @MainActor // Deeply recursive tests which requires running on the main thread which has a higher stack size limit
     func depthTraversal() {
         struct SuperNestedArray : JSONDecodable {
