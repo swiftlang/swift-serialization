@@ -296,7 +296,12 @@ public protocol CommonDictionaryDeserializer: ~Escapable {
     @_lifetime(self: copy self)
     mutating func deserializeKey(_ keyDeserializationClosure: (inout KeyDeserializer) throws(DeserializationError) -> Void, andValue valueDeserializerClosure: (inout ValueDeserializer) throws(DeserializationError) -> Void) throws(DeserializationError) -> Bool
     
+    var capacityHint: Int? { get }
     var structurePath: StructurePath { get }
+}
+
+public extension CommonDictionaryDeserializer where Self: ~Escapable {
+    var capacityHint: Int? { nil }
 }
 
 public protocol CommonArrayDeserializer: ~Escapable {

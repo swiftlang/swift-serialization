@@ -463,25 +463,38 @@ extension CommonSerializer where Self: ~Copyable & ~Escapable {
     }
 }
 
-/// A type that can serialize a string-based dictionary based on "common"
-/// data types into a native format for external representation.
-public protocol CommonDictionarySerializer: ~Copyable, ~Escapable {
-    associatedtype KeySerializer: CommonSerializer & ~Copyable & ~Escapable
+/// What struct and dictionary serializers have in common: values keyed by text. Every keyed `serialize`
+/// overload funnels into the one `UTF8Span`-keyed requirement; `String` and `SerializationField` keys are
+/// conveniences that convert to it. "String" here means UTF-8 text, not `Swift.String` (as with
+/// `DeserializationStringVisitor`).
+public protocol CommonStringKeyedSerializer: ~Copyable, ~Escapable {
     associatedtype ValueSerializer: CommonSerializer & ~Copyable & ~Escapable
-    
-    @_lifetime(self: copy self)
-    mutating func serializeKey(_ keySerializer: (inout KeySerializer) throws(SerializationError) -> Void, andValue valueSerializer: (inout ValueSerializer) throws(SerializationError) -> Void) throws(SerializationError)
-    
-    @_lifetime(self: copy self)
-    mutating func serialize(key: String, valueSerializer: (inout ValueSerializer) throws(SerializationError) -> Void) throws(SerializationError)
-    
+
     @_lifetime(self: copy self)
     mutating func serialize(key: UTF8Span, valueSerializer: (inout ValueSerializer) throws(SerializationError) -> Void) throws(SerializationError)
-    
+
     var structurePath: StructurePath { get }
 }
 
-public extension CommonDictionarySerializer where Self: ~Copyable & ~Escapable {
+/// A type that can serialize a string-based dictionary based on "common"
+/// data types into a native format for external representation.
+public protocol CommonDictionarySerializer: CommonStringKeyedSerializer, ~Copyable, ~Escapable {
+    associatedtype KeySerializer: CommonSerializer & ~Copyable & ~Escapable
+
+    @_lifetime(self: copy self)
+    mutating func serializeKey(_ keySerializer: (inout KeySerializer) throws(SerializationError) -> Void, andValue valueSerializer: (inout ValueSerializer) throws(SerializationError) -> Void) throws(SerializationError)
+}
+
+/// A type that can serialize a struct type based on "common" data types into a native format for
+/// external representation.
+public protocol CommonStructSerializer: CommonStringKeyedSerializer, ~Copyable, ~Escapable {
+    // Requirement so an serializer can use a field's precomputed key. The default funnels to `serialize(key:valueSerializer:)`.
+    @_lifetime(self: copy self)
+    mutating func serialize(field: some SerializationField, valueSerializer: (inout ValueSerializer) throws(SerializationError) -> Void) throws(SerializationError)
+}
+
+// Written once for both struct and dictionary serializers.
+public extension CommonStringKeyedSerializer where Self: ~Copyable & ~Escapable {
     @inline(__always)
     @_alwaysEmitIntoClient
     @_lifetime(self: copy self)
@@ -493,32 +506,16 @@ public extension CommonDictionarySerializer where Self: ~Copyable & ~Escapable {
     @_alwaysEmitIntoClient
     @_lifetime(self: copy self)
     mutating func serialize(key: String, value: borrowing some CommonSerializable & ~Copyable) throws(SerializationError) {
-        try self.serialize(key: key) { serializer throws(SerializationError) in try serializer.serialize(value) }
+        try self.serialize(key: key.utf8Span) { serializer throws(SerializationError) in try serializer.serialize(value) }
     }
-    
-    // TODO: This overload is a workaround for the inability for serializers to dynamically cast to particular Copyable types.
-    @inline(__always)
-    @_alwaysEmitIntoClient
-    @_lifetime(self: copy self)
-    mutating func serialize(key: String, value: some CommonSerializable & Copyable) throws(SerializationError) {
-        try self.serialize(key: key) { serializer throws(SerializationError) in try serializer.serialize(value) }
-    }
-    
+
     @inline(__always)
     @_alwaysEmitIntoClient
     @_lifetime(self: copy self)
     mutating func serialize(key: UTF8Span, value: borrowing some CommonSerializable & ~Copyable) throws(SerializationError) {
         try self.serialize(key: key) { serializer throws(SerializationError) in try serializer.serialize(value) }
     }
-    
-    // TODO: This overload is a workaround for the inability for serializers to dynamically cast to particular Copyable types.
-    @inline(__always)
-    @_alwaysEmitIntoClient
-    @_lifetime(self: copy self)
-    mutating func serialize(key: UTF8Span, value: some CommonSerializable) throws(SerializationError) {
-        try self.serialize(key: key) { serializer throws(SerializationError) in try serializer.serialize(value) }
-    }
-    
+
 #if !hasFeature(Embedded)
     @_disfavoredOverload
     @inline(__always)
@@ -527,34 +524,18 @@ public extension CommonDictionarySerializer where Self: ~Copyable & ~Escapable {
     mutating func serialize(key: String, value: some Encodable) throws(SerializationError) {
         try self.serialize(key: key) { serializer throws(SerializationError) in try serializer.serialize(value) }
     }
-#endif
-}
 
-/// A type that can serialize a struct type based on "common" data types into a native format for
-/// external representation.
-public protocol CommonStructSerializer: ~Copyable, ~Escapable {
-    associatedtype ValueSerializer: CommonSerializer & ~Copyable & ~Escapable
-    
-    @_lifetime(self: copy self)
-    mutating func serialize(field: some SerializationField, valueSerializer: (inout ValueSerializer) throws(SerializationError) -> Void) throws(SerializationError)
-    
-    @_lifetime(self: copy self)
-    mutating func serialize(key: String, valueSerializer: (inout ValueSerializer) throws(SerializationError) -> Void) throws(SerializationError)
-    
-    @_lifetime(self: copy self)
-    mutating func serialize(key: UTF8Span, valueSerializer: (inout ValueSerializer) throws(SerializationError) -> Void) throws(SerializationError)
-    
-    var structurePath: StructurePath { get }
-}
-
-public extension CommonStructSerializer where Self: ~Copyable & ~Escapable {
+    @_disfavoredOverload
     @inline(__always)
     @_alwaysEmitIntoClient
     @_lifetime(self: copy self)
-    mutating func serialize(key: String, valueSerializer: (inout ValueSerializer) throws(SerializationError) -> Void) throws(SerializationError) {
-        try self.serialize(key: key.utf8Span, valueSerializer: valueSerializer)
+    mutating func serialize(key: UTF8Span, value: some Encodable) throws(SerializationError) {
+        try self.serialize(key: key) { serializer throws(SerializationError) in try serializer.serialize(value) }
     }
-    
+#endif
+}
+
+public extension CommonStructSerializer where Self: ~Copyable & ~Escapable {
     @inline(__always)
     @_alwaysEmitIntoClient
     @_lifetime(self: copy self)
@@ -572,65 +553,7 @@ public extension CommonStructSerializer where Self: ~Copyable & ~Escapable {
             try self.serialize(key: span) { serializer throws(SerializationError) in try serializer.serialize(value) }
         }
     }
-    
-    @inline(__always)
-    @_alwaysEmitIntoClient
-    @_lifetime(self: copy self)
-    mutating func serialize(key: String, value: borrowing some CommonSerializable & ~Copyable) throws(SerializationError) {
-        try self.serialize(key: key.utf8Span) { serializer throws(SerializationError) in try serializer.serialize(value) }
-    }
-    
-    @inline(__always)
-    @_alwaysEmitIntoClient
-    @_lifetime(self: copy self)
-    mutating func serialize(key: UTF8Span, value: borrowing some CommonSerializable & ~Copyable) throws(SerializationError) {
-        try self.serialize(key: key) { serializer throws(SerializationError) in try serializer.serialize(value) }
-    }
-    
-#if !hasFeature(Embedded)
-    @_disfavoredOverload
-    @inline(__always)
-    @_alwaysEmitIntoClient
-    @_lifetime(self: copy self)
-    mutating func serialize(field: some SerializationField, value: some Encodable) throws(SerializationError) {
-        try field.withUTF8Span { span throws(SerializationError) in
-            try self.serialize(key: span) { serializer throws(SerializationError) in try serializer.serialize(value) }
-        }
-    }
-    
-    @_disfavoredOverload
-    @inline(__always)
-    @_alwaysEmitIntoClient
-    @_lifetime(self: copy self)
-    mutating func serialize(key: String, value: some Encodable) throws(SerializationError) {
-        try self.serialize(key: key) { serializer throws(SerializationError) in try serializer.serialize(value) }
-    }
-#endif
-}
 
-// To avoid duplicate implementations for types that conform to both.
-public extension CommonStructSerializer where Self: CommonDictionarySerializer & ~Copyable & ~Escapable {
-    @inline(__always)
-    @_alwaysEmitIntoClient
-    @_lifetime(self: copy self)
-    mutating func serialize(key: String, valueSerializer: (inout ValueSerializer) throws(SerializationError) -> Void) throws(SerializationError) {
-        try self.serialize(key: key.utf8Span, valueSerializer: valueSerializer)
-    }
-    
-    @inline(__always)
-    @_alwaysEmitIntoClient
-    @_lifetime(self: copy self)
-    mutating func serialize(key: String, value: borrowing some CommonSerializable & ~Copyable) throws(SerializationError) {
-        try self.serialize(key: key) { serializer throws(SerializationError) in try serializer.serialize(value) }
-    }
-    
-    @inline(__always)
-    @_alwaysEmitIntoClient
-    @_lifetime(self: copy self)
-    mutating func serialize(key: UTF8Span, value: borrowing some CommonSerializable & ~Copyable) throws(SerializationError) {
-        try self.serialize(key: key) { serializer throws(SerializationError) in try serializer.serialize(value) }
-    }
-    
 #if !hasFeature(Embedded)
     @_disfavoredOverload
     @inline(__always)
@@ -640,14 +563,6 @@ public extension CommonStructSerializer where Self: CommonDictionarySerializer &
         try field.withUTF8Span { span throws(SerializationError) in
             try self.serialize(key: span) { serializer throws(SerializationError) in try serializer.serialize(value) }
         }
-    }
-    
-    @_disfavoredOverload
-    @inline(__always)
-    @_alwaysEmitIntoClient
-    @_lifetime(self: copy self)
-    mutating func serialize(key: String, value: some Encodable) throws(SerializationError) {
-        try self.serialize(key: key) { serializer throws(SerializationError) in try serializer.serialize(value) }
     }
 #endif
 }

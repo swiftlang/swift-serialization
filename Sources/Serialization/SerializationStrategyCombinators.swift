@@ -126,6 +126,9 @@ extension DictionaryPairsSerializationStrategy: CommonDeserializationStrategy wh
     public func deserialize(from deserializer: inout some (CommonDeserializer & ~Escapable)) throws(DeserializationError) -> [(KeyStrategy.Value, ValueStrategy.Value)] {
         try deserializer.deserializeDictionary { dictDeserializer throws(DeserializationError) in
             var result = [(KeyStrategy.Value, ValueStrategy.Value)]()
+            if let hint = dictDeserializer.capacityHint {
+                result.reserveCapacity(hint)
+            }
 
             var key: KeyStrategy.Value? = nil
             try dictDeserializer.deserializeEachKey { keyDeserializer throws(DeserializationError) in
@@ -187,6 +190,9 @@ extension DictionarySerializationStrategy: CommonDeserializationStrategy where K
     public func deserialize(from deserializer: inout some (CommonDeserializer & ~Escapable)) throws(DeserializationError) -> [KeyStrategy.Value: ValueStrategy.Value] {
         try deserializer.deserializeDictionary { dictDeserializer throws(DeserializationError) in
             var result = [KeyStrategy.Value: ValueStrategy.Value]()
+            if let hint = dictDeserializer.capacityHint {
+                result.reserveCapacity(hint)
+            }
 
             var key: KeyStrategy.Value? = nil
             try dictDeserializer.deserializeEachKey { keyDeserializer throws(DeserializationError) in

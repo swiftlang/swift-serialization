@@ -185,6 +185,9 @@ extension Dictionary: CommonDeserializable where Key: StructureKeyRepresentable,
     public static func deserialize(from deserializer: inout some (CommonDeserializer & ~Escapable)) throws(DeserializationError) -> Self {
         try deserializer.deserializeDictionary { dictDeserializer throws(DeserializationError) in
             var result = [Key: Value]()
+            if let hint = dictDeserializer.capacityHint {
+                result.reserveCapacity(hint)
+            }
             var key: Key? = nil
             try dictDeserializer.deserializeEachKey { keyDeserializer throws(DeserializationError) in
                 key = try keyDeserializer.deserializeString(Key.serializationStringKeyVisitor)

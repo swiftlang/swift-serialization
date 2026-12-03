@@ -669,22 +669,6 @@ extension JSONDirectSerializer.DictionarySerializer {
     @inline(__always)
     @_alwaysEmitIntoClient
     @_lifetime(self: copy self)
-    public mutating func serialize(key: String, valueSerializer: (inout JSONDirectSerializer) throws(SerializationError) -> Void) throws(SerializationError) {
-        try self.serialize(key: key.utf8Span, checkForEscapes: true, valueSerializer: valueSerializer)
-    }
-    
-    @inline(__always)
-    @_alwaysEmitIntoClient
-    @_lifetime(self: copy self)
-    public mutating func serialize(field: some SerializationField, valueSerializer: (inout JSONDirectSerializer) throws(SerializationError) -> Void) throws(SerializationError) {
-        try field.withUTF8Span { span throws(SerializationError) in
-            try self.serialize(key: span, checkForEscapes: true, valueSerializer: valueSerializer)
-        }
-    }
-    
-    @inline(__always)
-    @_alwaysEmitIntoClient
-    @_lifetime(self: copy self)
     public mutating func serialize(field: some JSONOptimizedSerializationField, valueSerializer: (inout JSONDirectSerializer) throws(SerializationError) -> Void) throws(SerializationError) {
         try field.withUTF8Span { span throws(SerializationError) in
             try self.serialize(key: span, checkForEscapes: false, valueSerializer: valueSerializer)
@@ -729,15 +713,6 @@ extension JSONDirectSerializer.DictionarySerializer {
     @_lifetime(self: copy self)
     public mutating func serialize<T: Encodable>(key: UTF8Span, checkForEscapes: Bool = true, value: T) throws(SerializationError) {
         try self.serialize(key: key, checkForEscapes: checkForEscapes) { serializer throws(SerializationError) in try serializer.serialize(value) }
-    }
-    
-    /// Convenience: serialize an Encodable value for a key.
-    @_disfavoredOverload
-    @inline(__always)
-    @_alwaysEmitIntoClient
-    @_lifetime(self: copy self)
-    public mutating func serialize<T: Encodable>(key: String, value: T) throws(SerializationError) {
-        try self.serialize(key: key.utf8Span, checkForEscapes: true, value: value)
     }
 #endif
 }
