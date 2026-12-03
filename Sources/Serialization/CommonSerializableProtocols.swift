@@ -147,7 +147,19 @@ public protocol CommonSerializer: ~Copyable, ~Escapable {
     /// - throws: TBD
     @_lifetime(self: copy self)
     mutating func serializeBytes(_ span: RawSpan) throws(SerializationError)
-    
+
+    /// Serializes bytes generated directly into the serializer's output.
+    ///
+    /// The default implementation stages the bytes in a temporary buffer and calls
+    /// `serializeBytes(_: RawSpan)`.
+    ///
+    /// - parameter capacity: An upper bound on the number of bytes `body` appends. The
+    /// bytes serialized are those in the span when `body` returns.
+    /// - parameter body: A closure that appends at most `capacity` bytes to the span.
+    /// - throws: `SerializationError` if `body` throws or the serializer does not support bytes.
+    @_lifetime(self: copy self)
+    mutating func serializeBytes(capacity: Int, initializingWith body: (inout OutputRawSpan) throws(SerializationError) -> Void) throws(SerializationError)
+
     /// Serializes a struct's fields.
     ///
     /// - parameter count: A hint indicating the exact number of struct fields that will be
@@ -314,6 +326,15 @@ public extension CommonSerializer where Self: ~Copyable & ~Escapable {
         }
     }
     
+    @_lifetime(self: copy self)
+    mutating func serializeBytes(capacity: Int, initializingWith body: (inout OutputRawSpan) throws(SerializationError) -> Void) throws(SerializationError) {
+        precondition(capacity >= 0, "Negative capacity")
+        try withTemporaryAllocation(byteCount: capacity, alignment: 1) { (output: inout OutputRawSpan) throws(SerializationError) in
+            try body(&output)
+            try self.serializeBytes(output.bytes)
+        }
+    }
+
     @_alwaysEmitIntoClient
     @inline(__always)
     @_lifetime(self: copy self)
