@@ -226,6 +226,11 @@ public protocol JSONDeserializerProtocol: CommonDeserializer & ~Escapable where
     @_lifetime(self: copy self)
     mutating func deserialize(_ hint: Float.Type) throws(DeserializationError) -> Float
     
+#if !((os(macOS) || targetEnvironment(macCatalyst)) && arch(x86_64)) // Float16 is unavailable on Intel Macs
+    @_lifetime(self: copy self)
+    mutating func deserialize(_ hint: Float16.Type) throws(DeserializationError) -> Float16
+#endif
+
     @_lifetime(self: copy self)
     mutating func deserialize(_ hint: Double.Type) throws(DeserializationError) -> Double
     
@@ -275,6 +280,17 @@ public protocol JSONDeserializerProtocol: CommonDeserializer & ~Escapable where
 // MARK: - Convenience Extensions
 
 extension JSONDeserializerProtocol where Self: ~Escapable {
+#if !((os(macOS) || targetEnvironment(macCatalyst)) && arch(x86_64)) // Float16 is unavailable on Intel Macs
+    @_lifetime(self: copy self)
+    public mutating func deserialize(_ hint: Float16.Type) throws(DeserializationError) -> Float16 {
+        let float = try deserialize(Float.self)
+        guard let result = Float16(deserialization: float) else {
+            throw Float16.notRepresentableError(float, at: structurePath)
+        }
+        return result
+    }
+#endif
+
     /// Convenience: deserialize a value using the provided context.
     @_lifetime(self: copy self)
     @inline(__always)
@@ -456,6 +472,16 @@ extension Float: JSONDeserializable {
         return try deserializer.deserialize(Self.self)
     }
 }
+
+#if !((os(macOS) || targetEnvironment(macCatalyst)) && arch(x86_64)) // Float16 is unavailable on Intel Macs
+extension Float16: JSONDeserializable {
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    public static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        return try deserializer.deserialize(Self.self)
+    }
+}
+#endif
 
 extension Double: JSONDeserializable {
     @inline(__always)

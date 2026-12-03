@@ -142,6 +142,13 @@ public protocol CommonDeserializer: ~Escapable {
     @_lifetime(self: copy self)
     mutating func deserialize(_ hint: Float.Type) throws(DeserializationError) -> Float
     
+#if !((os(macOS) || targetEnvironment(macCatalyst)) && arch(x86_64)) // Float16 is unavailable on Intel Macs
+    /// Deserializes a half-precision value. The default implementation deserializes a `Float` and
+    /// throws if it is not representable as `Float16`.
+    @_lifetime(self: copy self)
+    mutating func deserialize(_ hint: Float16.Type) throws(DeserializationError) -> Float16
+#endif
+
     @_lifetime(self: copy self)
     mutating func deserialize(_ hint: Double.Type) throws(DeserializationError) -> Double
     
@@ -356,7 +363,36 @@ public extension CommonArrayDeserializer where Self: ~Escapable {
     var sizeHint: Int? { nil }
 }
 
+#if !((os(macOS) || targetEnvironment(macCatalyst)) && arch(x86_64)) // Float16 is unavailable on Intel Macs
+extension Float16 {
+    /// Converts a deserialized `Float`, returning `nil` for finite values that overflow to infinity or
+    /// underflow to zero, matching the JSON deserializers' policy for `Float` and `Double`.
+    package init?(deserialization float: Float) {
+        let result = Float16(float)
+        if float.isFinite && (result.isInfinite || (result == 0 && float != 0)) {
+            return nil
+        }
+        self = result
+    }
+
+    package static func notRepresentableError(_ float: Float, at structurePath: StructurePath) -> DeserializationError {
+        DeserializationError.dataCorrupted(at: structurePath, debugDescription: "Number \(float) is not representable as Float16")
+    }
+}
+#endif
+
 public extension CommonDeserializer where Self: ~Escapable {
+#if !((os(macOS) || targetEnvironment(macCatalyst)) && arch(x86_64)) // Float16 is unavailable on Intel Macs
+    @_lifetime(self: copy self)
+    mutating func deserialize(_ hint: Float16.Type) throws(DeserializationError) -> Float16 {
+        let float = try deserialize(Float.self)
+        guard let result = Float16(deserialization: float) else {
+            throw Float16.notRepresentableError(float, at: structurePath)
+        }
+        return result
+    }
+#endif
+
     @_lifetime(self: copy self)
     mutating func deserialize<Key: StructureKeyRepresentable, Value: CommonDeserializable>(_: [Key:Value].Type, sizeHint: Int) throws(DeserializationError) -> [Key:Value] {
         return try self.deserializeDictionary { dictDeserializer throws(DeserializationError) in

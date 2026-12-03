@@ -330,6 +330,14 @@ public struct JSONDirectSerializer: CommonSerializer, ~Copyable, ~Escapable {
     public mutating func serialize(_ value: Float) throws(SerializationError) {
         try serializeFloat(value)
     }
+
+#if !((os(macOS) || targetEnvironment(macCatalyst)) && arch(x86_64)) // Float16 is unavailable on Intel Macs
+    // Overrides the `Float` default so the output is the shortest `Float16` representation (0.1, not 0.099975586).
+    @_lifetime(self: copy self)
+    public mutating func serialize(_ value: Float16) throws(SerializationError) {
+        try serializeFloat(value)
+    }
+#endif
     
     @_lifetime(self: copy self)
     public mutating func serialize(_ value: Double) throws(SerializationError) {

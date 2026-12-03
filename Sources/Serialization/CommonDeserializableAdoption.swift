@@ -124,6 +124,16 @@ extension Float: CommonDeserializable {
     }
 }
 
+#if !((os(macOS) || targetEnvironment(macCatalyst)) && arch(x86_64)) // Float16 is unavailable on Intel Macs
+extension Float16: CommonDeserializable {
+    @_alwaysEmitIntoClient
+    @inline(__always)
+    public static func deserialize<D: CommonDeserializer & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        return try deserializer.deserialize(Self.self)
+    }
+}
+#endif
+
 extension Double: CommonDeserializable {
     @_alwaysEmitIntoClient
     @inline(__always)

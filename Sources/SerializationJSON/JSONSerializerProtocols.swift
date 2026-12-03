@@ -147,6 +147,15 @@ extension Float: JSONSerializable {
     }
 }
 
+#if !((os(macOS) || targetEnvironment(macCatalyst)) && arch(x86_64)) // Float16 is unavailable on Intel Macs
+extension Float16: JSONSerializable {
+    @inlinable
+    public func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {
+        try serializer.serialize(self)
+    }
+}
+#endif
+
 extension Double: JSONSerializable {
     @inlinable
     public func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {

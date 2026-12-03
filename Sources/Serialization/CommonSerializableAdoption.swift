@@ -96,6 +96,14 @@ extension Float: CommonSerializable {
     }
 }
 
+#if !((os(macOS) || targetEnvironment(macCatalyst)) && arch(x86_64)) // Float16 is unavailable on Intel Macs
+extension Float16: CommonSerializable {
+    public func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
+        try serializer.serialize(self)
+    }
+}
+#endif
+
 extension Double: CommonSerializable {
     public func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
         try serializer.serialize(self)

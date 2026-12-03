@@ -104,6 +104,11 @@ public protocol CommonSerializer: ~Copyable, ~Escapable {
     mutating func serialize(_ value: UInt128) throws(SerializationError)
     @_lifetime(self: copy self)
     mutating func serialize(_ value: Float) throws(SerializationError)
+#if !((os(macOS) || targetEnvironment(macCatalyst)) && arch(x86_64)) // Float16 is unavailable on Intel Macs
+    /// Serializes a half-precision value. The default implementation serializes it as a `Float`.
+    @_lifetime(self: copy self)
+    mutating func serialize(_ value: Float16) throws(SerializationError)
+#endif
     @_lifetime(self: copy self)
     mutating func serialize(_ value: Double) throws(SerializationError)
     
@@ -315,6 +320,15 @@ public protocol CommonSerializer: ~Copyable, ~Escapable {
 }
 
 public extension CommonSerializer where Self: ~Copyable & ~Escapable {
+#if !((os(macOS) || targetEnvironment(macCatalyst)) && arch(x86_64)) // Float16 is unavailable on Intel Macs
+    @_alwaysEmitIntoClient
+    @inline(__always)
+    @_lifetime(self: copy self)
+    mutating func serialize(_ value: Float16) throws(SerializationError) {
+        try serialize(Float(value))
+    }
+#endif
+
     @_alwaysEmitIntoClient
     @inline(__always)
     @_lifetime(self: copy self)

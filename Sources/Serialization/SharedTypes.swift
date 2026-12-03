@@ -145,6 +145,12 @@ public protocol DeserializationNumberVisitor: BaseDeserializationVisitor & ~Copy
     /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
     func visit(_ float: Float) throws(DeserializationError) -> DeserializedValue
+
+#if !((os(macOS) || targetEnvironment(macCatalyst)) && arch(x86_64)) // Float16 is unavailable on Intel Macs
+    /// Produces a `DeserializedValue` from the half-precision value encountered by the deserializer
+    /// or throws an error if the value is invalid. The default implementation calls `visit(_:Float)`.
+    func visit(_ float16: Float16) throws(DeserializationError) -> DeserializedValue
+#endif
 }
 
 /// A type that will visit a numerical value from a deserializer to produce a deserialized value.
@@ -162,6 +168,9 @@ public extension DeserializationNumberVisitor where Self: ~Copyable & ~Escapable
     func visit(_ integer: UInt64) throws(DeserializationError) -> DeserializedValue { throw DeserializationError.unsupportedDeserializationType("UInt64") }
     func visit(_ integer: UInt128) throws(DeserializationError) -> DeserializedValue { throw DeserializationError.unsupportedDeserializationType("UInt128") }
     func visit(_ float: Float) throws(DeserializationError) -> DeserializedValue { try visit(Double(float)) }
+#if !((os(macOS) || targetEnvironment(macCatalyst)) && arch(x86_64)) // Float16 is unavailable on Intel Macs
+    func visit(_ float16: Float16) throws(DeserializationError) -> DeserializedValue { try visit(Float(float16)) }
+#endif
     func visit(_ double: Double) throws(DeserializationError) -> DeserializedValue { throw DeserializationError.unsupportedDeserializationType("Double") }
 }
 
