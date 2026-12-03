@@ -49,7 +49,7 @@ public struct StringFormattedSerializationStrategy<F: SerializationParseableForm
     
     public func serialize(_ value: borrowing F.FormatInput, to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
         let string = formatStyle.format(value)
-        try serializer.serializeString(string)
+        try serializer.serialize(string)
     }
     
     public func deserialize(from deserializer: inout some (CommonDeserializer & ~Escapable)) throws(DeserializationError) -> F.FormatInput {
@@ -244,7 +244,7 @@ public struct StringBase64DataSerializationStrategy: CommonSerializationStrategy
 
     public func serialize(_ value: borrowing Value, to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
         let string = value.base64EncodedString(options: encodingOptions)
-        try serializer.serializeString(string)
+        try serializer.serialize(string)
     }
     
     public func deserialize(from deserializer: inout some (CommonDeserializer & ~Escapable)) throws(DeserializationError) -> Value {

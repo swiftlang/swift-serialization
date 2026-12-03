@@ -107,7 +107,7 @@ extension RGBColor: CommonSerializable {
             let digits = String(value, radix: 16, uppercase: true)
             return digits.count == 1 ? "0" + digits : digits
         }
-        try serializer.serializeString("#" + hex(red) + hex(green) + hex(blue))
+        try serializer.serialize("#" + hex(red) + hex(green) + hex(blue))
     }
 }
 

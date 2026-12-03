@@ -64,7 +64,7 @@ extension JSONSerializer {
 
 extension Data: JSONDeserializable {
     public static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
-        try deserializer.deserializeBytes(visitor: Visitor())
+        try deserializer.deserializeBytes(Visitor())
     }
 }
 
@@ -111,7 +111,7 @@ extension Data: CommonDeserializable {
     }
 
     public static func deserialize(from deserializer: inout some (CommonDeserializer & ~Escapable)) throws(DeserializationError) -> Self {
-        try deserializer.deserializeBytes(visitor: Visitor())
+        try deserializer.deserializeBytes(Visitor())
     }
 }
 

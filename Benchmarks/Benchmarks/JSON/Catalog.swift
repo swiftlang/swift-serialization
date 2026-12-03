@@ -791,7 +791,7 @@ extension Catalog.Performance.Price: JSONDeserializable {
 }
 extension Catalog.Performance.Price: JSONSerializable {
     func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {
-        try serializer.serializeDictionary(elementCount: 3) { dictSerializer throws(SerializationError) in
+        try serializer.serializeDictionary(pairCount: 3) { dictSerializer throws(SerializationError) in
             try dictSerializer.serialize(field: Field.amount) { ve throws(SerializationError) in try ve.serialize(amount) }
             try dictSerializer.serialize(field: Field.audienceSubCategoryId) { ve throws(SerializationError) in try ve.serialize(audienceSubCategoryId) }
             try dictSerializer.serialize(field: Field.seatCategoryId) { ve throws(SerializationError) in try ve.serialize(seatCategoryId) }

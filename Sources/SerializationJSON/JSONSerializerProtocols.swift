@@ -52,7 +52,7 @@ public extension JSONOptimizedSerializationField where Self: JSONOptimizedDeseri
 extension String: JSONSerializable {
     @inlinable
     public func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {
-        try serializer.serializeString(self)
+        try serializer.serialize(self)
     }
 }
 

@@ -69,7 +69,7 @@ extension Twitter: CommonDeserializable {
                 field = try keyDeserializer.deserialize(Field.self)
             } andValue: { valueDeserializer throws(DeserializationError) in
                 switch field! {
-                case .statuses: statuses = try valueDeserializer.deserialize([Status].self, sizeHint: 0)
+                case .statuses: statuses = try valueDeserializer.deserialize([Status].self, capacityHint: 0)
                 case .search_metadata: search_metadata = try valueDeserializer.deserialize(SearchMetadata.self)
                 }
             }
@@ -83,7 +83,7 @@ extension Twitter: CommonDeserializable {
 
 extension Twitter: CommonSerializable {
     func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
-        try serializer.serializeStructFields(count: 2) { structSerializer throws(SerializationError) in
+        try serializer.serializeStruct(fieldCount: 2) { structSerializer throws(SerializationError) in
             try structSerializer.serialize(field: Field.statuses, value: statuses)
             try structSerializer.serialize(field: Field.search_metadata, value: search_metadata)
         }
@@ -183,7 +183,7 @@ extension Status.Field: SerializationField {
 
 extension Status: CommonSerializable {
     func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
-        try serializer.serializeStructFields(count: 21) { structSerializer throws(SerializationError) in
+        try serializer.serializeStruct(fieldCount: 21) { structSerializer throws(SerializationError) in
             try structSerializer.serialize(field: Field.metadata, value: metadata)
             try structSerializer.serialize(field: Field.created_at, value: created_at)
             try structSerializer.serialize(field: Field.id, value: id)
@@ -238,7 +238,7 @@ extension Metadata.Field: SerializationField {
 
 extension Metadata: CommonSerializable {
     func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
-        try serializer.serializeStructFields(count: 2) { structSerializer throws(SerializationError) in
+        try serializer.serializeStruct(fieldCount: 2) { structSerializer throws(SerializationError) in
             try structSerializer.serialize(field: Field.result_type, value: result_type)
             try structSerializer.serialize(field: Field.iso_language_code, value: iso_language_code)
         }
@@ -354,7 +354,7 @@ extension User.Field: SerializationField {
 
 extension User: CommonSerializable {
     func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
-        try serializer.serializeStructFields(count: 40) { structSerializer throws(SerializationError) in
+        try serializer.serializeStruct(fieldCount: 40) { structSerializer throws(SerializationError) in
             try structSerializer.serialize(field: Field.id, value: id)
             try structSerializer.serialize(field: Field.id_str, value: id_str)
             try structSerializer.serialize(field: Field.name, value: name)
@@ -428,7 +428,7 @@ extension UserEntities.Field: SerializationField {
 
 extension UserEntities: CommonSerializable {
     func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
-        try serializer.serializeStructFields(count: 2) { structSerializer throws(SerializationError) in
+        try serializer.serializeStruct(fieldCount: 2) { structSerializer throws(SerializationError) in
             try structSerializer.serialize(field: Field.url, value: url)
             try structSerializer.serialize(field: Field.description, value: description)
         }
@@ -463,7 +463,7 @@ extension UserUrl.Field: SerializationField {
 
 extension UserUrl: CommonSerializable {
     func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
-        try serializer.serializeStructFields(count: 1) { structSerializer throws(SerializationError) in
+        try serializer.serializeStruct(fieldCount: 1) { structSerializer throws(SerializationError) in
             try structSerializer.serialize(field: Field.urls, value: urls)
         }
     }
@@ -503,7 +503,7 @@ extension Url.Field: SerializationField {
 
 extension Url: CommonSerializable {
     func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
-        try serializer.serializeStructFields(count: 4) { structSerializer throws(SerializationError) in
+        try serializer.serializeStruct(fieldCount: 4) { structSerializer throws(SerializationError) in
             try structSerializer.serialize(field: Field.url, value: url)
             try structSerializer.serialize(field: Field.expanded_url, value: expanded_url)
             try structSerializer.serialize(field: Field.display_url, value: display_url)
@@ -540,7 +540,7 @@ extension UserEntitiesDescription.Field: SerializationField {
 
 extension UserEntitiesDescription: CommonSerializable {
     func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
-        try serializer.serializeStructFields(count: 1) { structSerializer throws(SerializationError) in
+        try serializer.serializeStruct(fieldCount: 1) { structSerializer throws(SerializationError) in
             try structSerializer.serialize(field: Field.urls, value: urls)
         }
     }
@@ -582,7 +582,7 @@ extension StatusEntities.Field: SerializationField {
 
 extension StatusEntities: CommonSerializable {
     func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
-        try serializer.serializeStructFields(count: 5) { structSerializer throws(SerializationError) in
+        try serializer.serializeStruct(fieldCount: 5) { structSerializer throws(SerializationError) in
             try structSerializer.serialize(field: Field.hashtags, value: hashtags)
             try structSerializer.serialize(field: Field.symbols, value: symbols)
             try structSerializer.serialize(field: Field.urls, value: urls)
@@ -621,7 +621,7 @@ extension Hashtag.Field: SerializationField {
 
 extension Hashtag: CommonSerializable {
     func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
-        try serializer.serializeStructFields(count: 2) { structSerializer throws(SerializationError) in
+        try serializer.serializeStruct(fieldCount: 2) { structSerializer throws(SerializationError) in
             try structSerializer.serialize(field: Field.text, value: text)
             try structSerializer.serialize(field: Field.indices, value: indices)
         }
@@ -663,7 +663,7 @@ extension UserMention.Field: SerializationField {
 
 extension UserMention: CommonSerializable {
     func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
-        try serializer.serializeStructFields(count: 5) { structSerializer throws(SerializationError) in
+        try serializer.serializeStruct(fieldCount: 5) { structSerializer throws(SerializationError) in
             try structSerializer.serialize(field: Field.screen_name, value: screen_name)
             try structSerializer.serialize(field: Field.name, value: name)
             try structSerializer.serialize(field: Field.id, value: id)
@@ -722,7 +722,7 @@ extension Media.Field: SerializationField {
 
 extension Media: CommonSerializable {
     func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
-        try serializer.serializeStructFields(count: 11) { structSerializer throws(SerializationError) in
+        try serializer.serializeStruct(fieldCount: 11) { structSerializer throws(SerializationError) in
             try structSerializer.serialize(field: Field.id, value: id)
             try structSerializer.serialize(field: Field.id_str, value: id_str)
             try structSerializer.serialize(field: Field.indices, value: indices)
@@ -781,7 +781,7 @@ extension SearchMetadata.Field: SerializationField {
 
 extension SearchMetadata: CommonSerializable {
     func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
-        try serializer.serializeStructFields(count: 9) { structSerializer throws(SerializationError) in
+        try serializer.serializeStruct(fieldCount: 9) { structSerializer throws(SerializationError) in
             try structSerializer.serialize(field: Field.completed_in, value: completed_in)
             try structSerializer.serialize(field: Field.max_id, value: max_id)
             try structSerializer.serialize(field: Field.max_id_str, value: max_id_str)
@@ -863,7 +863,7 @@ extension Sizes: CommonDeserializable {
 
 extension Sizes: CommonSerializable {
     func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
-        try serializer.serializeDictionary(elementCount: 4) { dictSerializer throws(SerializationError) in
+        try serializer.serializeDictionary(pairCount: 4) { dictSerializer throws(SerializationError) in
             try dictSerializer.serialize(key: "medium") { valueSerializer throws(SerializationError) in try valueSerializer.serialize(medium) }
             try dictSerializer.serialize(key: "small") { valueSerializer throws(SerializationError) in try valueSerializer.serialize(small) }
             try dictSerializer.serialize(key: "thumb") { valueSerializer throws(SerializationError) in try valueSerializer.serialize(thumb) }
@@ -899,7 +899,7 @@ extension Size: CommonDeserializable {
 
 extension Size: CommonSerializable {
     func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
-        try serializer.serializeDictionary(elementCount: 3) { dictSerializer throws(SerializationError) in
+        try serializer.serializeDictionary(pairCount: 3) { dictSerializer throws(SerializationError) in
             try dictSerializer.serialize(key: "h") { valueSerializer throws(SerializationError) in try valueSerializer.serialize(h) }
             try dictSerializer.serialize(key: "w") { valueSerializer throws(SerializationError) in try valueSerializer.serialize(w) }
             try dictSerializer.serialize(key: "resize") { valueSerializer throws(SerializationError) in try valueSerializer.serialize(resize) }

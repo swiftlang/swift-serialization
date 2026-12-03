@@ -95,62 +95,62 @@ public protocol CommonDeserializer: ~Escapable {
     ) throws(DeserializationError) -> T
     
     @_lifetime(self: copy self)
-    mutating func deserialize<Key: StructureKeyRepresentable, Value: CommonDeserializable>(_: [Key:Value].Type, sizeHint: Int) throws(DeserializationError) -> [Key:Value]
+    mutating func deserialize<Key: StructureKeyRepresentable, Value: CommonDeserializable>(_: [Key:Value].Type, capacityHint: Int) throws(DeserializationError) -> [Key:Value]
     
     @_lifetime(self: copy self)
-    mutating func deserialize<Element: CommonDeserializable>(_: [Element].Type, sizeHint: Int) throws(DeserializationError) -> [Element]
+    mutating func deserialize<Element: CommonDeserializable>(_: [Element].Type, capacityHint: Int) throws(DeserializationError) -> [Element]
         
     @_lifetime(self: copy self)
     mutating func deserialize(_: Bool.Type) throws(DeserializationError) -> Bool
     
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: Int.Type) throws(DeserializationError) -> Int
+    mutating func deserialize(_ type: Int.Type) throws(DeserializationError) -> Int
     
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: Int8.Type) throws(DeserializationError) -> Int8
+    mutating func deserialize(_ type: Int8.Type) throws(DeserializationError) -> Int8
     
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: Int16.Type) throws(DeserializationError) -> Int16
+    mutating func deserialize(_ type: Int16.Type) throws(DeserializationError) -> Int16
     
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: Int32.Type) throws(DeserializationError) -> Int32
+    mutating func deserialize(_ type: Int32.Type) throws(DeserializationError) -> Int32
     
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: Int64.Type) throws(DeserializationError) -> Int64
+    mutating func deserialize(_ type: Int64.Type) throws(DeserializationError) -> Int64
     
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: Int128.Type) throws(DeserializationError) -> Int128
+    mutating func deserialize(_ type: Int128.Type) throws(DeserializationError) -> Int128
     
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: UInt.Type) throws(DeserializationError) -> UInt
+    mutating func deserialize(_ type: UInt.Type) throws(DeserializationError) -> UInt
     
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: UInt8.Type) throws(DeserializationError) -> UInt8
+    mutating func deserialize(_ type: UInt8.Type) throws(DeserializationError) -> UInt8
     
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: UInt16.Type) throws(DeserializationError) -> UInt16
+    mutating func deserialize(_ type: UInt16.Type) throws(DeserializationError) -> UInt16
     
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: UInt32.Type) throws(DeserializationError) -> UInt32
+    mutating func deserialize(_ type: UInt32.Type) throws(DeserializationError) -> UInt32
     
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: UInt64.Type) throws(DeserializationError) -> UInt64
+    mutating func deserialize(_ type: UInt64.Type) throws(DeserializationError) -> UInt64
     
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: UInt128.Type) throws(DeserializationError) -> UInt128
+    mutating func deserialize(_ type: UInt128.Type) throws(DeserializationError) -> UInt128
     
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: Float.Type) throws(DeserializationError) -> Float
+    mutating func deserialize(_ type: Float.Type) throws(DeserializationError) -> Float
     
 #if !((os(macOS) || targetEnvironment(macCatalyst)) && arch(x86_64)) // Float16 is unavailable on Intel Macs
     /// Deserializes a half-precision value. The default implementation deserializes a `Float` and
     /// throws if it is not representable as `Float16`.
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: Float16.Type) throws(DeserializationError) -> Float16
+    mutating func deserialize(_ type: Float16.Type) throws(DeserializationError) -> Float16
 #endif
 
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: Double.Type) throws(DeserializationError) -> Double
+    mutating func deserialize(_ type: Double.Type) throws(DeserializationError) -> Double
     
     @_lifetime(self: copy self)
     mutating func deserialize(_: String.Type) throws(DeserializationError) -> String
@@ -177,7 +177,7 @@ public protocol CommonDeserializer: ~Escapable {
     /// - returns: The value created by the `visitor`.
     /// - throws: TBD. An error thrown by the `visitor`. Others?
     @_lifetime(self: copy self)
-    mutating func deserializeBytes<V: DeserializationBytesVisitor>(visitor: V) throws(DeserializationError) -> V.DeserializedValue
+    mutating func deserializeBytes<V: DeserializationBytesVisitor>(_ visitor: V) throws(DeserializationError) -> V.DeserializedValue
     
 #if !hasFeature(Embedded)
     /// Deserializes a value conforming to the standard `Decodable` protocol using `deserializeAny` and an `AdaptorDecoder`.
@@ -222,7 +222,7 @@ extension CommonDeserializer where Self: ~Escapable {
     @inline(__always)
     @_alwaysEmitIntoClient
     @_lifetime(self: copy self)
-    public mutating func deserialize<T: CommonDeserializableWithContext & ~Copyable>(with context: inout T.CommonDeserializationContext) throws(DeserializationError) -> T {
+    public mutating func deserialize<T: CommonDeserializableWithContext & ~Copyable>(context: inout T.CommonDeserializationContext) throws(DeserializationError) -> T {
         try T.deserialize(from: &self, context: &context)
     }
     
@@ -259,7 +259,7 @@ public protocol CommonStructDeserializer: ~Escapable {
     @_lifetime(self: copy self)
     mutating func deserializeEachKeyAndValue(_ closure: (String, inout ValueDeserializer) throws(DeserializationError) -> Bool) throws(DeserializationError)
     
-    var sizeHint: Int? { get }
+    var capacityHint: Int? { get }
     var structurePath: StructurePath { get }
 }
 
@@ -280,7 +280,7 @@ public extension CommonStructDeserializer where Self: ~Escapable {
 }
 
 public extension CommonStructDeserializer where Self: ~Escapable {
-    var sizeHint: Int? { nil }
+    var capacityHint: Int? { nil }
 }
 
 public protocol CommonDictionaryDeserializer: ~Escapable {
@@ -305,7 +305,7 @@ public protocol CommonArrayDeserializer: ~Escapable {
     @_lifetime(self: copy self)
     mutating func deserializeEachElement(_ closure: (inout ElementDeserializer) throws(DeserializationError) -> Void) throws(DeserializationError)
     
-    var sizeHint: Int? { get }
+    var capacityHint: Int? { get }
     var structurePath: StructurePath { get }
 }
 
@@ -360,7 +360,7 @@ public extension CommonArrayDeserializer where Self: ~Escapable {
     }
 #endif
     
-    var sizeHint: Int? { nil }
+    var capacityHint: Int? { nil }
 }
 
 #if !((os(macOS) || targetEnvironment(macCatalyst)) && arch(x86_64)) // Float16 is unavailable on Intel Macs
@@ -384,7 +384,7 @@ extension Float16 {
 public extension CommonDeserializer where Self: ~Escapable {
 #if !((os(macOS) || targetEnvironment(macCatalyst)) && arch(x86_64)) // Float16 is unavailable on Intel Macs
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: Float16.Type) throws(DeserializationError) -> Float16 {
+    mutating func deserialize(_ type: Float16.Type) throws(DeserializationError) -> Float16 {
         let float = try deserialize(Float.self)
         guard let result = Float16(deserialization: float) else {
             throw Float16.notRepresentableError(float, at: structurePath)
@@ -394,10 +394,10 @@ public extension CommonDeserializer where Self: ~Escapable {
 #endif
 
     @_lifetime(self: copy self)
-    mutating func deserialize<Key: StructureKeyRepresentable, Value: CommonDeserializable>(_: [Key:Value].Type, sizeHint: Int) throws(DeserializationError) -> [Key:Value] {
+    mutating func deserialize<Key: StructureKeyRepresentable, Value: CommonDeserializable>(_: [Key:Value].Type, capacityHint: Int) throws(DeserializationError) -> [Key:Value] {
         return try self.deserializeDictionary { dictDeserializer throws(DeserializationError) in
             var accumulatedDictionary = [Key:Value]()
-            accumulatedDictionary.reserveCapacity(sizeHint)
+            accumulatedDictionary.reserveCapacity(capacityHint)
             
             var key: Key? = nil
             try dictDeserializer.deserializeEachKey { keyDeserializer throws(DeserializationError) in
@@ -412,10 +412,10 @@ public extension CommonDeserializer where Self: ~Escapable {
     }
     
     @_lifetime(self: copy self)
-    mutating func deserialize<Element: CommonDeserializable>(_: [Element].Type, sizeHint: Int) throws(DeserializationError) -> [Element] {
+    mutating func deserialize<Element: CommonDeserializable>(_: [Element].Type, capacityHint: Int) throws(DeserializationError) -> [Element] {
         return try self.deserializeArray { arrayDeserializer throws(DeserializationError) in
             var accumulatedArray = [Element]()
-            accumulatedArray.reserveCapacity(sizeHint)
+            accumulatedArray.reserveCapacity(capacityHint)
             
             try arrayDeserializer.deserializeEachElement { elementDeserializer throws(DeserializationError) in
                 let element = try elementDeserializer.deserialize(Element.self)
@@ -456,46 +456,46 @@ public extension CommonDeserializer where Self: ~Escapable {
     mutating func deserialize(_: Bool.Type) throws(DeserializationError) -> Bool { throw DeserializationError.unsupportedDeserializationType("boolean") }
     
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: Int.Type) throws(DeserializationError) -> Int { throw DeserializationError.unsupportedDeserializationType("Int") }
+    mutating func deserialize(_ type: Int.Type) throws(DeserializationError) -> Int { throw DeserializationError.unsupportedDeserializationType("Int") }
     
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: Int8.Type) throws(DeserializationError) -> Int8 { throw DeserializationError.unsupportedDeserializationType("Int8") }
+    mutating func deserialize(_ type: Int8.Type) throws(DeserializationError) -> Int8 { throw DeserializationError.unsupportedDeserializationType("Int8") }
     
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: Int16.Type) throws(DeserializationError) -> Int16 { throw DeserializationError.unsupportedDeserializationType("Int16") }
+    mutating func deserialize(_ type: Int16.Type) throws(DeserializationError) -> Int16 { throw DeserializationError.unsupportedDeserializationType("Int16") }
     
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: Int32.Type) throws(DeserializationError) -> Int32 { throw DeserializationError.unsupportedDeserializationType("Int32") }
+    mutating func deserialize(_ type: Int32.Type) throws(DeserializationError) -> Int32 { throw DeserializationError.unsupportedDeserializationType("Int32") }
     
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: Int64.Type) throws(DeserializationError) -> Int64 { throw DeserializationError.unsupportedDeserializationType("Int64") }
+    mutating func deserialize(_ type: Int64.Type) throws(DeserializationError) -> Int64 { throw DeserializationError.unsupportedDeserializationType("Int64") }
     
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: Int128.Type) throws(DeserializationError) -> Int128 { throw DeserializationError.unsupportedDeserializationType("Int128") }
+    mutating func deserialize(_ type: Int128.Type) throws(DeserializationError) -> Int128 { throw DeserializationError.unsupportedDeserializationType("Int128") }
     
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: UInt.Type) throws(DeserializationError) -> UInt { throw DeserializationError.unsupportedDeserializationType("UInt") }
+    mutating func deserialize(_ type: UInt.Type) throws(DeserializationError) -> UInt { throw DeserializationError.unsupportedDeserializationType("UInt") }
     
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: UInt8.Type) throws(DeserializationError) -> UInt8 { throw DeserializationError.unsupportedDeserializationType("UInt8") }
+    mutating func deserialize(_ type: UInt8.Type) throws(DeserializationError) -> UInt8 { throw DeserializationError.unsupportedDeserializationType("UInt8") }
     
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: UInt16.Type) throws(DeserializationError) -> UInt16 { throw DeserializationError.unsupportedDeserializationType("UInt16") }
+    mutating func deserialize(_ type: UInt16.Type) throws(DeserializationError) -> UInt16 { throw DeserializationError.unsupportedDeserializationType("UInt16") }
     
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: UInt32.Type) throws(DeserializationError) -> UInt32 { throw DeserializationError.unsupportedDeserializationType("UInt32") }
+    mutating func deserialize(_ type: UInt32.Type) throws(DeserializationError) -> UInt32 { throw DeserializationError.unsupportedDeserializationType("UInt32") }
     
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: UInt64.Type) throws(DeserializationError) -> UInt64 { throw DeserializationError.unsupportedDeserializationType("UInt64") }
+    mutating func deserialize(_ type: UInt64.Type) throws(DeserializationError) -> UInt64 { throw DeserializationError.unsupportedDeserializationType("UInt64") }
     
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: UInt128.Type) throws(DeserializationError) -> UInt128 { throw DeserializationError.unsupportedDeserializationType("UInt128") }
+    mutating func deserialize(_ type: UInt128.Type) throws(DeserializationError) -> UInt128 { throw DeserializationError.unsupportedDeserializationType("UInt128") }
     
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: Float.Type) throws(DeserializationError) -> Float { throw DeserializationError.unsupportedDeserializationType("Float") }
+    mutating func deserialize(_ type: Float.Type) throws(DeserializationError) -> Float { throw DeserializationError.unsupportedDeserializationType("Float") }
     
     @_lifetime(self: copy self)
-    mutating func deserialize(_ hint: Double.Type) throws(DeserializationError) -> Double { throw DeserializationError.unsupportedDeserializationType("Double") }
+    mutating func deserialize(_ type: Double.Type) throws(DeserializationError) -> Double { throw DeserializationError.unsupportedDeserializationType("Double") }
     
     @_lifetime(self: copy self)
     mutating func deserialize(_: String.Type) throws(DeserializationError) -> String { throw DeserializationError.unsupportedDeserializationType("string") }
@@ -525,7 +525,7 @@ public extension CommonDeserializer where Self: ~Escapable {
     /// - returns: The value created by the `visitor`.
     /// - throws: TBD. An error thrown by the `visitor`. Others?
     @_lifetime(self: copy self)
-    mutating func deserializeBytes<V: DeserializationBytesVisitor>(visitor: V) throws(DeserializationError) -> V.DeserializedValue  { throw DeserializationError.unsupportedDeserializationType("bytes") }
+    mutating func deserializeBytes<V: DeserializationBytesVisitor>(_ visitor: V) throws(DeserializationError) -> V.DeserializedValue  { throw DeserializationError.unsupportedDeserializationType("bytes") }
 }
 
 public extension CommonDeserializationVisitor where Self: ~Copyable & ~Escapable {

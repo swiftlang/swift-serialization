@@ -166,7 +166,7 @@ extension Array: CommonDeserializable where Element: CommonDeserializable {
     @_alwaysEmitIntoClient
     @inline(__always)
     public static func deserialize(from deserializer: inout some (CommonDeserializer & ~Escapable)) throws(DeserializationError) -> Self {
-        return try deserializer.deserialize(Self.self, sizeHint: 0)
+        return try deserializer.deserialize(Self.self, capacityHint: 0)
     }
 }
 
@@ -174,7 +174,7 @@ extension Dictionary: CommonDeserializable where Key: StructureKeyRepresentable,
     @_alwaysEmitIntoClient
     @inline(__always)
     public static func deserialize(from deserializer: inout some (CommonDeserializer & ~Escapable)) throws(DeserializationError) -> Self {
-        return try deserializer.deserialize(Self.self, sizeHint: 0)
+        return try deserializer.deserialize(Self.self, capacityHint: 0)
     }
 }
 

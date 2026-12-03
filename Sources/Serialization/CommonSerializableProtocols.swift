@@ -114,12 +114,12 @@ public protocol CommonSerializer: ~Copyable, ~Escapable {
     
     /// Serializes a string value.
     ///
-    /// The default implementation calls `serialize(_:UTF8Span)`.
+    /// The default implementation calls `serializeString(_:UTF8Span)`.
     ///
     /// - parameter string: The string to serialize..
     /// - throws: TBD
     @_lifetime(self: copy self)
-    mutating func serializeString(_ string: String) throws(SerializationError)
+    mutating func serialize(_ string: String) throws(SerializationError)
     
     /// Serializes `UTF8Span` as a string.
     ///
@@ -135,15 +135,13 @@ public protocol CommonSerializer: ~Copyable, ~Escapable {
     /// `ArraySerializer.serialize()`inside the closure for each element in the sequence.
     ///
     /// - parameter bytes: The sequence of bytes to serialize.
-    /// - parameter byteCount: A hint indicating the exact number of bytes
-    /// in the sequence. A non-nil value should always be passed if and only if the exact number
-    /// is known. Some serialization formats serialize this in advance of a byte sequence,
-    /// so providing an incorrect value may result in undefined behavior, including potential
-    /// data corruption in the resulting payload. Providing no value may result in the data
-    /// being copied first before serialization.
+    /// - parameter byteCount: The exact number of bytes in the sequence, if known. Some
+    /// serialization formats serialize this in advance of a byte sequence, so an incorrect value
+    /// may result in undefined behavior, including potential data corruption in the resulting
+    /// payload. Passing `nil` may cause the data to be copied first before serialization.
     /// - throws: TBD
     @_lifetime(self: copy self)
-    mutating func serializeBytes(_ bytes: some Sequence<UInt8>, count: Int?) throws(SerializationError)
+    mutating func serializeBytes(_ bytes: some Sequence<UInt8>, byteCount: Int?) throws(SerializationError)
     
     /// Serializes a `RawSpan`as bytes, in whatever representation
     /// is best for the format implemented by the serializer.
@@ -167,15 +165,14 @@ public protocol CommonSerializer: ~Copyable, ~Escapable {
 
     /// Serializes a struct's fields.
     ///
-    /// - parameter count: A hint indicating the exact number of struct fields that will be
-    /// serialized. A non-nil value should always be passed if and only if the exact number is
-    /// known. Some serialization formats serialize this in advance of the struct contents, so
-    /// providing an incorrect value may result in undefined behavior, including potential data
-    /// corruption in the resulting payload. Providing no value may result in the struct values copied first before serialization.
+    /// - parameter fieldCount: The exact number of fields that will be serialized, if known. Some
+    /// serialization formats serialize this in advance of the struct contents, so an incorrect value
+    /// may result in undefined behavior, including potential data corruption in the resulting
+    /// payload. Passing `nil` may cause the fields to be buffered first before serialization.
     /// - parameter closure: A closure in which the struct's fields are serialized.
     /// - throws: TBD
     @_lifetime(self: copy self)
-    mutating func serializeStructFields(count: Int?, _ closure: (inout StructSerializer) throws(SerializationError) -> Void) throws(SerializationError)
+    mutating func serializeStruct(fieldCount: Int?, _ closure: (inout StructSerializer) throws(SerializationError) -> Void) throws(SerializationError)
 
     /// Serializes a dictionary of keys and values.
     ///
@@ -184,21 +181,20 @@ public protocol CommonSerializer: ~Copyable, ~Escapable {
     /// serialized data. For example, if you desire a particular ordering of keys in the output, the
     /// closure passed to this function should serialize the key-value pairs in that order.
     ///
-    /// - parameter elementCount: A hint indicating the exact number of key-value
-    /// pairs in the dictionary. A non-nil value should always be passed if and only if the exact
-    /// number is known. Some serialization formats serialize this in advance of the dictionary
-    /// contents, so providing an incorrect value may result in undefined behavior, including
-    /// potential data corruption in the resulting payload. Providing no value may result in the
-    /// dictionary contents being copied first before serialization.
+    /// - parameter pairCount: The exact number of key-value pairs that will be serialized, if
+    /// known. Some serialization formats serialize this in advance of the dictionary contents, so an
+    /// incorrect value may result in undefined behavior, including potential data corruption in
+    /// the resulting payload. Passing `nil` may cause the contents to be buffered first before
+    /// serialization.
     /// - parameter closure: A closure in which the dictionary's contents are serialized.
     /// - throws: TBD
     @_lifetime(self: copy self)
-    mutating func serializeDictionary(elementCount: Int?, _ closure: (inout DictionarySerializer) throws(SerializationError) -> Void) throws(SerializationError)
+    mutating func serializeDictionary(pairCount: Int?, _ closure: (inout DictionarySerializer) throws(SerializationError) -> Void) throws(SerializationError)
     
     /// Serializes a dictionary of keys and values.
     ///
-    /// The default implementation calls `self.serializeDictionary` with the dictionary's
-    /// element cout and serializes key-value pairs in an unpredicable order.
+    /// The default implementation calls `serializeDictionary` with the dictionary's
+    /// count and serializes key-value pairs in an unpredictable order.
     ///
     /// - parameter dictionary: The dictionary to serialize
     /// - throws: TBD
@@ -207,12 +203,11 @@ public protocol CommonSerializer: ~Copyable, ~Escapable {
         
     /// Serializes an array of values.
     ///
-    /// - parameter elementCount: A hint indicating the exact number of elements
-    /// in the array. A non-nil value should always be passed if and only if the exact number
-    /// is known. Some serialization formats serialize this in advance of the array contents,
-    /// so providing an incorrect value may result in undefined behavior, including potential
-    /// data corruption in the resulting payload. Providing no value may result in the array
-    /// contents being copied first before serialization.
+    /// - parameter elementCount: The exact number of elements that will be serialized, if known.
+    /// Some serialization formats serialize this in advance of the array contents, so an incorrect
+    /// value may result in undefined behavior, including potential data corruption in the
+    /// resulting payload. Passing `nil` may cause the contents to be buffered first before
+    /// serialization.
     /// - parameter closure: A closure in which the array's contents are serialized in
     /// order.
     /// - throws: TBD
@@ -221,14 +216,7 @@ public protocol CommonSerializer: ~Copyable, ~Escapable {
     
     /// Serializes an array of values.
     ///
-    /// - parameter elementCount: A hint indicating the exact number of elements
-    /// in the array. A non-nil value should always be passed if and only if the exact number
-    /// is known. Some serialization formats serialize this in advance of the array contents,
-    /// so providing an incorrect value may result in undefined behavior, including potential
-    /// data corruption in the resulting payload. Providing no value may result in the array
-    /// contents being copied first before serialization.
-    /// - parameter closure: A closure in which the array's contents are serialized in
-    /// order.
+    /// - parameter array: The array to serialize.
     /// - throws: TBD
     @_lifetime(self: copy self)
     mutating func serializeArray<Element: CommonSerializable>(_ array: [Element]) throws(SerializationError)
@@ -332,8 +320,8 @@ public extension CommonSerializer where Self: ~Copyable & ~Escapable {
     @_alwaysEmitIntoClient
     @inline(__always)
     @_lifetime(self: copy self)
-    mutating func serializeBytes(_ bytes: some Sequence<UInt8>, count: Int?) throws(SerializationError) {
-        try serializeArray(elementCount: count) { arraySerializer throws(SerializationError) in
+    mutating func serializeBytes(_ bytes: some Sequence<UInt8>, byteCount: Int?) throws(SerializationError) {
+        try serializeArray(elementCount: byteCount) { arraySerializer throws(SerializationError) in
             for byte in bytes {
                 try arraySerializer.serialize(byte)
             }
@@ -353,7 +341,7 @@ public extension CommonSerializer where Self: ~Copyable & ~Escapable {
     @inline(__always)
     @_lifetime(self: copy self)
     mutating func serializeDictionary<Key: StructureKeyRepresentable, Value: CommonSerializable>(_ dictionary: [Key:Value]) throws(SerializationError) {
-        try serializeDictionary(elementCount: dictionary.count) { dictSerializer throws(SerializationError) in
+        try serializeDictionary(pairCount: dictionary.count) { dictSerializer throws(SerializationError) in
             for (key, value) in dictionary {
                 try key.withSerializationStringUTF8Span { keySpan throws(SerializationError) in
                     try dictSerializer.serialize(key: keySpan, value: value)
@@ -486,7 +474,7 @@ public protocol CommonDictionarySerializer: ~Copyable, ~Escapable {
     associatedtype ValueSerializer: CommonSerializer & ~Copyable & ~Escapable
     
     @_lifetime(self: copy self)
-    mutating func serializeKey(keySerializer: (inout KeySerializer) throws(SerializationError) -> Void, valueSerializer: (inout ValueSerializer) throws(SerializationError) -> Void) throws(SerializationError)
+    mutating func serializeKey(_ keySerializer: (inout KeySerializer) throws(SerializationError) -> Void, andValue valueSerializer: (inout ValueSerializer) throws(SerializationError) -> Void) throws(SerializationError)
     
     @_lifetime(self: copy self)
     mutating func serialize(key: String, valueSerializer: (inout ValueSerializer) throws(SerializationError) -> Void) throws(SerializationError)
@@ -740,15 +728,15 @@ public extension CommonSerializer where Self: ~Copyable & ~Escapable {
     @_lifetime(self: copy self)
     mutating func serialize(_ value: Double) throws(SerializationError) { throw SerializationError.unsupportedSerializationType("Double") }
     @_lifetime(self: copy self)
-    mutating func serializeString(_ string: String) throws(SerializationError) { throw SerializationError.unsupportedSerializationType("string") }
+    mutating func serialize(_ string: String) throws(SerializationError) { throw SerializationError.unsupportedSerializationType("string") }
     @_lifetime(self: copy self)
     mutating func serializeString(_ span: UTF8Span) throws(SerializationError) { throw SerializationError.unsupportedSerializationType("string (UTF8Span)") }
     @_lifetime(self: copy self)
     mutating func serializeBytes(_ span: RawSpan) throws(SerializationError) { throw SerializationError.unsupportedSerializationType("bytes") }
     @_lifetime(self: copy self)
-    mutating func serializeStructFields(count: Int?, _ closure: (inout StructSerializer) throws(SerializationError) -> Void) throws(SerializationError) -> Void { throw SerializationError.unsupportedSerializationType("struct") }
+    mutating func serializeStruct(fieldCount: Int?, _ closure: (inout StructSerializer) throws(SerializationError) -> Void) throws(SerializationError) -> Void { throw SerializationError.unsupportedSerializationType("struct") }
     @_lifetime(self: copy self)
-    mutating func serializeDictionary(elementCount: Int?, _ closure: (inout DictionarySerializer) throws(SerializationError) -> Void) throws(SerializationError) -> Void { throw SerializationError.unsupportedSerializationType("dictionary") }
+    mutating func serializeDictionary(pairCount: Int?, _ closure: (inout DictionarySerializer) throws(SerializationError) -> Void) throws(SerializationError) -> Void { throw SerializationError.unsupportedSerializationType("dictionary") }
     @_lifetime(self: copy self)
     mutating func serializeArray(elementCount: Int?, _ closure: (inout ArraySerializer) throws(SerializationError) -> Void) throws(SerializationError) -> Void { throw SerializationError.unsupportedSerializationType("array") }
     @_lifetime(self: copy self)

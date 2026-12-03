@@ -2160,7 +2160,7 @@ extension Sizes: JSONDeserializable {
 
 extension Sizes: JSONSerializable {
     func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {
-        try serializer.serializeDictionary(elementCount: 4) { dictSerializer throws(SerializationError) in
+        try serializer.serializeDictionary(pairCount: 4) { dictSerializer throws(SerializationError) in
             try dictSerializer.serialize(field: Field.medium) { ve throws(SerializationError) in try ve.serialize(medium) }
             try dictSerializer.serialize(field: Field.small) { ve throws(SerializationError) in try ve.serialize(small) }
             try dictSerializer.serialize(field: Field.thumb) { ve throws(SerializationError) in try ve.serialize(thumb) }
@@ -2298,7 +2298,7 @@ extension Size: JSONDeserializable {
 
 extension Size: JSONSerializable {
     func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {
-        try serializer.serializeDictionary(elementCount: 3) { dictSerializer throws(SerializationError) in
+        try serializer.serializeDictionary(pairCount: 3) { dictSerializer throws(SerializationError) in
             try dictSerializer.serialize(field: Field.h) { ve throws(SerializationError) in try ve.serialize(h) }
             try dictSerializer.serialize(field: Field.w) { ve throws(SerializationError) in try ve.serialize(w) }
             try dictSerializer.serialize(field: Field.resize) { ve throws(SerializationError) in try ve.serialize(resize) }

@@ -77,7 +77,7 @@ public struct JSONPrimitiveDeserializer: JSONDeserializerProtocol {
         internal let options: Options
         internal let depth: Int
         
-        public let sizeHint: Int?
+        public let capacityHint: Int?
         public let structurePath: StructurePath
         
         init(elements: some Sequence<(key: String, value: JSONPrimitive)>, options: Options, structurePath: StructurePath, depth: Int = 0) throws(DeserializationError) {
@@ -88,7 +88,7 @@ public struct JSONPrimitiveDeserializer: JSONDeserializerProtocol {
             
             // TODO: I'm not exactly convinced this is right. We're hiding duplicate fields from the client that they would have seen with the parser variant.
             self.dictionary = OrderedDictionary(elements, uniquingKeysWith: { (existing, new) in existing })
-            self.sizeHint = self.dictionary.count
+            self.capacityHint = self.dictionary.count
             self.options = options
             self.structurePath = structurePath
             self.depth = depth + 1
@@ -101,7 +101,7 @@ public struct JSONPrimitiveDeserializer: JSONDeserializerProtocol {
             }
             
             self.dictionary = dictionary
-            self.sizeHint = self.dictionary.count
+            self.capacityHint = self.dictionary.count
             self.options = options
             self.structurePath = structurePath
             self.depth = depth + 1
@@ -250,7 +250,7 @@ public struct JSONPrimitiveDeserializer: JSONDeserializerProtocol {
             self.depth = depth + 1
         }
         
-        public var sizeHint: Int? {
+        public var capacityHint: Int? {
             array.count
         }
                 
@@ -322,7 +322,7 @@ public struct JSONPrimitiveDeserializer: JSONDeserializerProtocol {
     }
         
     // TODO: See below on [Element] deserializer for relevant comments.
-    public mutating func deserialize<Key: StructureKeyRepresentable, Value: JSONDeserializable>(_: [Key:Value].Type, sizeHint: Int = 0) throws(DeserializationError) -> [Key:Value] {
+    public mutating func deserialize<Key: StructureKeyRepresentable, Value: JSONDeserializable>(_: [Key:Value].Type, capacityHint: Int = 0) throws(DeserializationError) -> [Key:Value] {
         guard case let .dictionary(elements) = value else {
             throw value.typeMismatchError(expectedTypeDescription: "dictionary", at: self.structurePath)
         }
@@ -337,7 +337,7 @@ public struct JSONPrimitiveDeserializer: JSONDeserializerProtocol {
         return Dictionary(mapped, uniquingKeysWith: { (existing, new) in existing })
     }
         
-    public mutating func deserialize<Element: JSONDeserializable>(_: [Element].Type, sizeHint: Int = 0) throws(DeserializationError) -> [Element] {
+    public mutating func deserialize<Element: JSONDeserializable>(_: [Element].Type, capacityHint: Int = 0) throws(DeserializationError) -> [Element] {
         guard case let .array(array) = value else {
             throw value.typeMismatchError(expectedTypeDescription: "array", at: self.structurePath)
         }
@@ -351,7 +351,7 @@ public struct JSONPrimitiveDeserializer: JSONDeserializerProtocol {
         }
     }
     
-    public mutating func deserialize<Element: JSONDeserializableWithContext>(_: [Element].Type, context: inout Element.JSONDeserializationContext, sizeHint: Int = 0) throws(DeserializationError) -> [Element] {
+    public mutating func deserialize<Element: JSONDeserializableWithContext>(_: [Element].Type, context: inout Element.JSONDeserializationContext, capacityHint: Int = 0) throws(DeserializationError) -> [Element] {
         guard case let .array(array) = value else {
             throw value.typeMismatchError(expectedTypeDescription: "array", at: self.structurePath)
         }
@@ -622,7 +622,7 @@ extension JSONPrimitiveDeserializer: CommonDeserializer {
     }
     
     // TODO: These two methods might require the JSONDeserializable & CommonDeserializable technique for disambiguation. Also, consider `: Decodable`?
-    public mutating func deserialize<Key: StructureKeyRepresentable & Hashable, Value: CommonDeserializable>(_: [Key : Value].Type, sizeHint: Int) throws(DeserializationError) -> [Key : Value] {
+    public mutating func deserialize<Key: StructureKeyRepresentable & Hashable, Value: CommonDeserializable>(_: [Key : Value].Type, capacityHint: Int) throws(DeserializationError) -> [Key : Value] {
         guard case let .dictionary(elements) = value else {
             throw value.typeMismatchError(expectedTypeDescription: "dictionary", at: self.structurePath)
         }
@@ -637,7 +637,7 @@ extension JSONPrimitiveDeserializer: CommonDeserializer {
         return Dictionary(mapped, uniquingKeysWith: { (existing, new) in existing })
     }
     
-    public mutating func deserialize<Element: CommonDeserializable>(_: [Element].Type, sizeHint: Int) throws(DeserializationError) -> [Element] {
+    public mutating func deserialize<Element: CommonDeserializable>(_: [Element].Type, capacityHint: Int) throws(DeserializationError) -> [Element] {
         guard case let .array(array) = value else {
             throw value.typeMismatchError(expectedTypeDescription: "array", at: self.structurePath)
         }
@@ -709,7 +709,7 @@ extension JSONPrimitiveDeserializer: CommonDeserializer {
     }
     
     
-    public mutating func deserializeBytes<V: DeserializationBytesVisitor>(visitor: V) throws(DeserializationError) -> V.DeserializedValue {
+    public mutating func deserializeBytes<V: DeserializationBytesVisitor>(_ visitor: V) throws(DeserializationError) -> V.DeserializedValue {
         do throws(_JSONDeserializationError) {
             switch self.value {
             case .string(let string):

@@ -64,7 +64,7 @@ extension Catalog: CommonDeserializable {
 
 extension Catalog: CommonSerializable {
     func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
-        try serializer.serializeStructFields(count: 11) { structSerializer throws(SerializationError) in
+        try serializer.serializeStruct(fieldCount: 11) { structSerializer throws(SerializationError) in
             try structSerializer.serialize(field: Field.areaNames, value: areaNames)
             try structSerializer.serialize(field: Field.audienceSubCategoryNames, value: audienceSubCategoryNames)
             try structSerializer.serialize(field: Field.blockNames, value: blockNames)
@@ -121,7 +121,7 @@ extension Catalog.Event: CommonDeserializable {
 
 extension Catalog.Event: CommonSerializable {
     func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
-        try serializer.serializeStructFields(count: 8) { structSerializer throws(SerializationError) in
+        try serializer.serializeStruct(fieldCount: 8) { structSerializer throws(SerializationError) in
             try structSerializer.serialize(field: Field.description, value: description)
             try structSerializer.serialize(field: Field.id, value: id)
             try structSerializer.serialize(field: Field.logo, value: logo)
@@ -180,7 +180,7 @@ extension Catalog.Performance: CommonDeserializable {
 
 extension Catalog.Performance: CommonSerializable {
     func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
-        try serializer.serializeStructFields(count: 9) { structSerializer throws(SerializationError) in
+        try serializer.serializeStruct(fieldCount: 9) { structSerializer throws(SerializationError) in
             try structSerializer.serialize(field: Field.eventId, value: eventId)
             try structSerializer.serialize(field: Field.id, value: id)
             try structSerializer.serialize(field: Field.logo, value: logo)
@@ -224,7 +224,7 @@ extension Catalog.Performance.SeatCategory: CommonDeserializable {
 
 extension Catalog.Performance.SeatCategory: CommonSerializable {
     func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
-        try serializer.serializeStructFields(count: 2) { structSerializer throws(SerializationError) in
+        try serializer.serializeStruct(fieldCount: 2) { structSerializer throws(SerializationError) in
             try structSerializer.serialize(field: Field.seatCategoryId, value: seatCategoryId)
             try structSerializer.serialize(field: Field.areas, value: areas)
         }
@@ -262,7 +262,7 @@ extension Catalog.Performance.SeatArea: CommonDeserializable {
 
 extension Catalog.Performance.SeatArea: CommonSerializable {
     func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
-        try serializer.serializeStructFields(count: 2) { structSerializer throws(SerializationError) in
+        try serializer.serializeStruct(fieldCount: 2) { structSerializer throws(SerializationError) in
             try structSerializer.serialize(field: Field.areaId, value: areaId)
             try structSerializer.serialize(field: Field.blockIds, value: blockIds)
         }
@@ -302,7 +302,7 @@ extension Catalog.Performance.Price: CommonDeserializable {
 
 extension Catalog.Performance.Price: CommonSerializable {
     func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
-        try serializer.serializeStructFields(count: 3) { structSerializer throws(SerializationError) in
+        try serializer.serializeStruct(fieldCount: 3) { structSerializer throws(SerializationError) in
             try structSerializer.serialize(field: Field.amount, value: amount)
             try structSerializer.serialize(field: Field.audienceSubCategoryId, value: audienceSubCategoryId)
             try structSerializer.serialize(field: Field.seatCategoryId, value: seatCategoryId)

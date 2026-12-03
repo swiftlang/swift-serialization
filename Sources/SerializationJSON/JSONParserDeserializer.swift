@@ -677,7 +677,7 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Escapable {
     // TODO: See below on [Element] deserializer for relevant comments.
     @inlinable
     @_lifetime(self: copy self)
-    public mutating func deserialize<Key: StructureKeyRepresentable, Value: JSONDeserializable>(_: [Key:Value].Type, sizeHint: Int = 0) throws(DeserializationError) -> [Key:Value] {
+    public mutating func deserialize<Key: StructureKeyRepresentable, Value: JSONDeserializable>(_: [Key:Value].Type, capacityHint: Int = 0) throws(DeserializationError) -> [Key:Value] {
         do throws(_JSONDeserializationError) {
             try parseDictionaryBeginning() ^^ .jsonError
             
@@ -686,8 +686,8 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Escapable {
             }
             
             var result = [Key:Value]()
-            if sizeHint > 0 {
-                result.reserveCapacity(sizeHint)
+            if capacityHint > 0 {
+                result.reserveCapacity(capacityHint)
             }
             
             // TODO: Append to serializationpath.
@@ -759,7 +759,7 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Escapable {
     
     @inlinable
     @_lifetime(self: copy self)
-    public mutating func deserialize<Element: JSONDeserializable>(_: [Element].Type, sizeHint: Int = 0) throws(DeserializationError) -> [Element] {
+    public mutating func deserialize<Element: JSONDeserializable>(_: [Element].Type, capacityHint: Int = 0) throws(DeserializationError) -> [Element] {
         do throws(_JSONDeserializationError) {
             try parseArrayBeginning() ^^ .jsonError
             
@@ -768,8 +768,8 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Escapable {
             }
             
             var result = [Element]()
-            if sizeHint > 0 {
-                result.reserveCapacity(sizeHint)
+            if capacityHint > 0 {
+                result.reserveCapacity(capacityHint)
             }
             
             var arrayNode: InlineArray = [
@@ -805,7 +805,7 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Escapable {
     
     @inlinable
     @_lifetime(self: copy self)
-    public mutating func deserialize<Element: JSONDeserializableWithContext>(_: [Element].Type, context: inout Element.JSONDeserializationContext, sizeHint: Int = 0) throws(DeserializationError) -> [Element] {
+    public mutating func deserialize<Element: JSONDeserializableWithContext>(_: [Element].Type, context: inout Element.JSONDeserializationContext, capacityHint: Int = 0) throws(DeserializationError) -> [Element] {
         do throws(_JSONDeserializationError) {
             try parseArrayBeginning() ^^ .jsonError
             
@@ -814,8 +814,8 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Escapable {
             }
             
             var result = [Element]()
-            if sizeHint > 0 {
-                result.reserveCapacity(sizeHint)
+            if capacityHint > 0 {
+                result.reserveCapacity(capacityHint)
             }
             
             var arrayNode: InlineArray = [
@@ -1385,7 +1385,7 @@ extension JSONParserDeserializer: CommonDeserializer {
     
     @inlinable
     @_lifetime(self: copy self)
-    public mutating func deserialize<Key: StructureKeyRepresentable, Value: CommonDeserializable>(_: [Key:Value].Type, sizeHint: Int) throws(DeserializationError) -> [Key:Value] {
+    public mutating func deserialize<Key: StructureKeyRepresentable, Value: CommonDeserializable>(_: [Key:Value].Type, capacityHint: Int) throws(DeserializationError) -> [Key:Value] {
         do throws(_JSONDeserializationError) {
             try parseDictionaryBeginning() ^^ .jsonError
             
@@ -1394,8 +1394,8 @@ extension JSONParserDeserializer: CommonDeserializer {
             }
             
             var result = [Key:Value]()
-            if sizeHint > 0 {
-                result.reserveCapacity(sizeHint)
+            if capacityHint > 0 {
+                result.reserveCapacity(capacityHint)
             }
             
             // TODO: Append to serializationpath.
@@ -1426,7 +1426,7 @@ extension JSONParserDeserializer: CommonDeserializer {
     
     @inlinable
     @_lifetime(self: copy self)
-    public mutating func deserialize<Element: CommonDeserializable>(_: [Element].Type, sizeHint: Int) throws(DeserializationError) -> [Element] {
+    public mutating func deserialize<Element: CommonDeserializable>(_: [Element].Type, capacityHint: Int) throws(DeserializationError) -> [Element] {
         do throws(_JSONDeserializationError) {
             try parseArrayBeginning() ^^ .jsonError
             
@@ -1435,8 +1435,8 @@ extension JSONParserDeserializer: CommonDeserializer {
             }
             
             var result = [Element]()
-            if sizeHint > 0 {
-                result.reserveCapacity(sizeHint)
+            if capacityHint > 0 {
+                result.reserveCapacity(capacityHint)
             }
             
             // TODO: Append to StructurePath
@@ -1543,7 +1543,7 @@ extension JSONParserDeserializer: CommonDeserializer {
     }
     
     @_lifetime(self: copy self)
-    public mutating func deserializeBytes<V: DeserializationBytesVisitor>(visitor: V) throws(DeserializationError) -> V.DeserializedValue {
+    public mutating func deserializeBytes<V: DeserializationBytesVisitor>(_ visitor: V) throws(DeserializationError) -> V.DeserializedValue {
         // TODO: Add structurePath to visitor errors.
         do throws(_JSONDeserializationError) {
             // TODO: Respect data deserialization options?
@@ -1632,7 +1632,7 @@ extension JSONParserDeserializer.FieldDeserializer: CommonFieldDeserializer {
 }
 
 extension JSONParserDeserializer.ArrayDeserializer: CommonArrayDeserializer {
-    public var sizeHint: Int? { nil }
+    public var capacityHint: Int? { nil }
 }
 
 extension JSONParserDeserializer.StructDeserializer: CommonStructDeserializer {
@@ -1641,7 +1641,7 @@ extension JSONParserDeserializer.StructDeserializer: CommonStructDeserializer {
         try self.deserializeExpectedOrderField(required: required, matchingClosure: matchingClosure, optimizedSafeStringKey: nil, andValue: valueDeserializerClosure)
     }
     
-    public var sizeHint: Int? { nil }
+    public var capacityHint: Int? { nil }
 }
 
 extension JSONParserDeserializer.DictionaryDeserializer: CommonDictionaryDeserializer {

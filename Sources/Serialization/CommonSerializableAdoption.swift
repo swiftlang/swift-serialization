@@ -14,7 +14,7 @@
 
 extension String: CommonSerializable {
     public func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
-        try serializer.serializeString(self)
+        try serializer.serialize(self)
     }
 }
 

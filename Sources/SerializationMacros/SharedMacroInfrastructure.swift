@@ -895,7 +895,7 @@ func makeSerializableExtension(
         extensionDecl = """
         extension \(typeName): \(raw: expansion.serializableProtocolName) {
             \(raw: accessLevelPrefix)func serialize(to serializer: inout \(raw: expansion.serializerType)) throws(SerializationError) {
-                try serializer.serializeStructFields(count: 0) { _ throws(SerializationError) in
+                try serializer.serializeStruct(fieldCount: 0) { _ throws(SerializationError) in
                 }
             }
         }
@@ -930,7 +930,7 @@ func makeSerializableExtension(
         extensionDecl = """
         extension \(typeName): \(raw: expansion.serializableProtocolName) {
             \(raw: accessLevelPrefix)func serialize(to serializer: inout \(raw: expansion.serializerType)) throws(SerializationError) {
-                try serializer.serializeStructFields(count: \(raw: fieldCount)) { structSerializer throws(SerializationError) in
+                try serializer.serializeStruct(fieldCount: \(raw: fieldCount)) { structSerializer throws(SerializationError) in
                     \(raw: serializeStatements)
                 }
             }

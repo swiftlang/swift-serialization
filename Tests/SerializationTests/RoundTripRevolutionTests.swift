@@ -261,7 +261,7 @@ struct SerializationTests {
                         case "user":
                             user = try valueDeserializer.deserialize(User.self)
                         case "scores":
-                            scores = try valueDeserializer.deserialize([Double].self, sizeHint: 0)
+                            scores = try valueDeserializer.deserialize([Double].self, capacityHint: 0)
                         case "settings":
                             settings = try valueDeserializer.deserialize(Settings.self)
                         default:
@@ -832,7 +832,7 @@ struct SerializationTests {
             }
             
             func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
-                try serializer.serializeDictionary(elementCount: 2) { dictSerializer throws(SerializationError) in
+                try serializer.serializeDictionary(pairCount: 2) { dictSerializer throws(SerializationError) in
                     try dictSerializer.serialize(key: "name", value: name)
                     try dictSerializer.serialize(key: "address", value: address)
                 }
@@ -1465,7 +1465,7 @@ struct SerializationTests {
             let old: OldCodable
             
             func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {
-                try serializer.serializeStructFields(count: 2) { structSerializer throws(SerializationError) in
+                try serializer.serializeStruct(fieldCount: 2) { structSerializer throws(SerializationError) in
                     try structSerializer.serialize(key: "array", value: array)
                     try structSerializer.serialize(key: "old", value: old)
                 }
@@ -1520,7 +1520,7 @@ struct SerializationTests {
         // TODO: More extensive testing.
         struct Test: JSONSerializable {
             func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {
-                try serializer.serializeStructFields(count: 2) { structSerializer throws(SerializationError) in
+                try serializer.serializeStruct(fieldCount: 2) { structSerializer throws(SerializationError) in
                     try structSerializer.serialize(key: "foo", value: "bar")
                     try structSerializer.serialize(key: "num", value: 42)
                     try structSerializer.serialize(key: "dict", value: ["A":"B"])
