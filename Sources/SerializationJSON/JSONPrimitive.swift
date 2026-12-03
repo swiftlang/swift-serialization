@@ -64,6 +64,7 @@ public enum JSONPrimitive {
             }
         }
         
+        @_lifetime(immortal)
         internal func visit<Visitor: DeserializationNumberVisitor & ~Copyable & ~Escapable>(_ visitor: borrowing Visitor) throws(_JSONDeserializationError) -> Visitor.DeserializedValue {
             // TODO: Consider constraining the visited integer type to the smallest that will fit it. Default visitor implementations would promote back to the largest implemented visitor.
 
@@ -75,16 +76,16 @@ public enum JSONPrimitive {
             // TODO: TEST NEGATIVE FLOATS HERE. I think `parseInteger` consumes the `-` and doesn't restore it on returning .retryAsFloatingPoint
             if self.isNegative {
                 if case let .pureInteger(integer) = try reader.parseInteger(as: Int64.self) ^^ .jsonError {
-                    return try visitor.visit(integer) ^^ .deserializationError
+                    return try visitor.visit(integer) ^^ .visitorError
                 }
                 // fall through to Double
             } else {
                 if case let .pureInteger(integer) = try reader.parseInteger(as: UInt64.self) ^^ .jsonError {
-                    return try visitor.visit(integer) ^^ .deserializationError
+                    return try visitor.visit(integer) ^^ .visitorError
                 }
             }
             let double = try reader.parseFloatingPoint(as: Double.self) ^^ .jsonError
-            return try visitor.visit(double) ^^ .deserializationError
+            return try visitor.visit(double) ^^ .visitorError
         }
 
         // TODO: Name: `full(Available)PrecisionRepresentation` ? 

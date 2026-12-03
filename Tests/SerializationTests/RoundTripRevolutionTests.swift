@@ -261,7 +261,7 @@ struct SerializationTests {
                         case "user":
                             user = try valueDeserializer.deserialize(User.self)
                         case "scores":
-                            scores = try valueDeserializer.deserialize([Double].self, capacityHint: 0)
+                            scores = try valueDeserializer.deserialize([Double].self)
                         case "settings":
                             settings = try valueDeserializer.deserialize(Settings.self)
                         default:

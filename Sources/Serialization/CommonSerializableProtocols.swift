@@ -137,8 +137,9 @@ public protocol CommonSerializer: ~Copyable, ~Escapable {
     /// - parameter bytes: The sequence of bytes to serialize.
     /// - parameter byteCount: The exact number of bytes in the sequence, if known. Some
     /// serialization formats serialize this in advance of a byte sequence, so an incorrect value
-    /// may result in undefined behavior, including potential data corruption in the resulting
-    /// payload. Passing `nil` may cause the data to be copied first before serialization.
+    /// may result in a malformed payload, or the serializer may throw an error. Passing `nil` may
+    /// cause the data to be copied first before serialization, or the serializer may throw an error if
+    /// its format requires the count.
     /// - throws: TBD
     @_lifetime(self: copy self)
     mutating func serializeBytes(_ bytes: some Sequence<UInt8>, byteCount: Int?) throws(SerializationError)
@@ -167,8 +168,9 @@ public protocol CommonSerializer: ~Copyable, ~Escapable {
     ///
     /// - parameter fieldCount: The exact number of fields that will be serialized, if known. Some
     /// serialization formats serialize this in advance of the struct contents, so an incorrect value
-    /// may result in undefined behavior, including potential data corruption in the resulting
-    /// payload. Passing `nil` may cause the fields to be buffered first before serialization.
+    /// may result in a malformed payload, or the serializer may throw an error. Passing `nil` may
+    /// cause the fields to be buffered first before serialization, or the serializer may throw an error
+    /// if its format requires the count.
     /// - parameter closure: A closure in which the struct's fields are serialized.
     /// - throws: TBD
     @_lifetime(self: copy self)
@@ -183,43 +185,37 @@ public protocol CommonSerializer: ~Copyable, ~Escapable {
     ///
     /// - parameter pairCount: The exact number of key-value pairs that will be serialized, if
     /// known. Some serialization formats serialize this in advance of the dictionary contents, so an
-    /// incorrect value may result in undefined behavior, including potential data corruption in
-    /// the resulting payload. Passing `nil` may cause the contents to be buffered first before
-    /// serialization.
+    /// incorrect value may result in a malformed payload, or the serializer may throw an error.
+    /// Passing `nil` may cause the contents to be buffered first before serialization, or the serializer
+    /// may throw an error if its format requires the count.
     /// - parameter closure: A closure in which the dictionary's contents are serialized.
     /// - throws: TBD
     @_lifetime(self: copy self)
     mutating func serializeDictionary(pairCount: Int?, _ closure: (inout DictionarySerializer) throws(SerializationError) -> Void) throws(SerializationError)
     
-    /// Serializes a dictionary of keys and values.
-    ///
-    /// The default implementation calls `serializeDictionary` with the dictionary's
-    /// count and serializes key-value pairs in an unpredictable order.
-    ///
-    /// - parameter dictionary: The dictionary to serialize
-    /// - throws: TBD
-    @_lifetime(self: copy self)
-    mutating func serializeDictionary<Key: StructureKeyRepresentable, Value: CommonSerializable>(_ dictionary: [Key:Value]) throws(SerializationError)
         
     /// Serializes an array of values.
     ///
     /// - parameter elementCount: The exact number of elements that will be serialized, if known.
     /// Some serialization formats serialize this in advance of the array contents, so an incorrect
-    /// value may result in undefined behavior, including potential data corruption in the
-    /// resulting payload. Passing `nil` may cause the contents to be buffered first before
-    /// serialization.
+    /// value may result in a malformed payload, or the serializer may throw an error. Passing `nil`
+    /// may cause the contents to be buffered first before serialization, or the serializer may throw an
+    /// error if its format requires the count.
     /// - parameter closure: A closure in which the array's contents are serialized in
     /// order.
     /// - throws: TBD
     @_lifetime(self: copy self)
     mutating func serializeArray(elementCount: Int?, _ closure: (inout ArraySerializer) throws(SerializationError) -> Void) throws(SerializationError)
     
-    /// Serializes an array of values.
+    /// Serializes contiguous elements as an array.
     ///
-    /// - parameter array: The array to serialize.
+    /// The default implementation calls `serializeArray(elementCount:_:)` and serializes each element.
+    /// Serializers can override this to serialize the elements more efficiently than one at a time.
+    ///
+    /// - parameter elements: The elements to serialize.
     /// - throws: TBD
     @_lifetime(self: copy self)
-    mutating func serializeArray<Element: CommonSerializable>(_ array: [Element]) throws(SerializationError)
+    mutating func serialize<Element: CommonSerializable & ~Copyable>(_ elements: Span<Element>) throws(SerializationError)
     
     /// Serializes an enum case with no associated values.
     ///
@@ -269,8 +265,8 @@ public protocol CommonSerializer: ~Copyable, ~Escapable {
     /// - parameter field: The field of the enum case.
     /// - parameter associatedValueCount: The number of associated values
     /// that will be serialized. Some serialization formats serialize this in advance of the struct
-    /// contents; providing an incorrect value may result in undefined behavior, including potential
-    /// data corruption in the resulting payload.
+    /// contents; providing an incorrect value may result in a malformed payload, or the serializer
+    /// may throw an error.
     /// - parameter closure: A closure in which the associated values are serialized in order.
     /// - throws: TBD
     @_lifetime(self: copy self)
@@ -291,8 +287,8 @@ public protocol CommonSerializer: ~Copyable, ~Escapable {
     /// - parameter name: The name of the enum case.
     /// - parameter associatedValueCount: The number of associated values
     /// that will be serialized. Some serialization formats serialize this in advance of the struct
-    /// contents; providing an incorrect value may result in undefined behavior, including potential
-    /// data corruption in the resulting payload.
+    /// contents; providing an incorrect value may result in a malformed payload, or the serializer
+    /// may throw an error.
     /// - parameter closure: A closure in which the associated values are serialized in order.
     /// - throws: TBD
     @_lifetime(self: copy self)
@@ -353,10 +349,10 @@ public extension CommonSerializer where Self: ~Copyable & ~Escapable {
     @_alwaysEmitIntoClient
     @inline(__always)
     @_lifetime(self: copy self)
-    mutating func serializeArray<Element: CommonSerializable>(_ array: [Element]) throws(SerializationError) {
-        try serializeArray(elementCount: array.count) { arraySerializer throws(SerializationError) in
-            for element in array {
-                try arraySerializer.serialize(element)
+    mutating func serialize<Element: CommonSerializable & ~Copyable>(_ elements: Span<Element>) throws(SerializationError) {
+        try serializeArray(elementCount: elements.count) { arraySerializer throws(SerializationError) in
+            for i in elements.indices {
+                try arraySerializer.serialize(elements[i])
             }
         }
     }

@@ -180,6 +180,7 @@ enum _JSONDeserializationError: Error {
 // by the language.
 @frozen @usableFromInline enum _LiftJSON { case jsonError }
 @frozen @usableFromInline enum _LiftSerialization { case deserializationError }
+@frozen @usableFromInline enum _LiftVisitor { case visitorError }
 
 // Operator for lifting typed-throw expressions into _JSONDeserializationError.
 // Uses CastingPrecedence (same as `as`/`is`) because `^^` is semantically
@@ -188,8 +189,17 @@ infix operator ^^: CastingPrecedence
 
 // Lifts a `JSONError`-throwing expression into `_JSONDeserializationError`.
 // Usage: `try expr ^^ .jsonError`
+//
+// `T` may be non-escapable, for example a `UTF8Span` of the input. The result then has the same lifetime
+// dependencies as the value the expression produces, because it copies the lifetime of `body`.
 @inlinable @inline(__always)
-func ^^ <T: ~Copyable>(
+#if compiler(>=6.5)
+@_lifetime(copy body)
+#else
+// Swift 6.4 can't express a dependency on an autoclosure's result, so the lifetime is not checked there.
+@_lifetime(immortal)
+#endif
+func ^^ <T: ~Copyable & ~Escapable>(
     _ body: @autoclosure () throws(JSONError) -> T,
     _ tag: _LiftJSON
 ) throws(_JSONDeserializationError) -> T {
@@ -200,10 +210,40 @@ func ^^ <T: ~Copyable>(
     }
 }
 
+// Lifts a `DeserializationError`-throwing expression that produces a visitor's `DeserializedValue` into
+// `_JSONDeserializationError`.
+// Usage: `try visitor.visit(value) ^^ .visitorError`
+//
+// A non-escapable result of an autoclosure depends on everything the closure captured, which here includes the
+// (possibly non-escapable) visitor, so `.deserializationError` cannot be used. Every `visit` method is declared
+// `@_lifetime(immortal)`, so the result depends on none of that. This overload asserts exactly that and
+// nothing more: only use it for the result of a call to a `visit` method, never for `visitBorrowedBytes`.
+@inlinable @inline(__always)
+@_lifetime(immortal)
+func ^^ <T: ~Copyable & ~Escapable>(
+    _ body: @autoclosure () throws(DeserializationError) -> T,
+    _ tag: _LiftVisitor
+) throws(_JSONDeserializationError) -> T {
+    do throws(DeserializationError) {
+        return try body()
+    } catch {
+        throw .deserialization(error)
+    }
+}
+
 // Lifts a `DeserializationError`-throwing expression into `_JSONDeserializationError`.
 // Usage: `try expr ^^ .deserializationError`
+//
+// `T` may be non-escapable, for example a visitor's `DeserializedValue`. The result then has the same lifetime
+// dependencies as the value the expression produces, because it copies the lifetime of `body`.
 @inlinable @inline(__always)
-func ^^ <T: ~Copyable>(
+#if compiler(>=6.5)
+@_lifetime(copy body)
+#else
+// Swift 6.4 can't express a dependency on an autoclosure's result, so the lifetime is not checked there.
+@_lifetime(immortal)
+#endif
+func ^^ <T: ~Copyable & ~Escapable>(
     _ body: @autoclosure () throws(DeserializationError) -> T,
     _ tag: _LiftSerialization
 ) throws(_JSONDeserializationError) -> T {

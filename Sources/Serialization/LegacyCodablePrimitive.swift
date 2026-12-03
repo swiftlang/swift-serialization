@@ -100,8 +100,8 @@ internal struct CommonPrimitiveVisitor: CommonDeserializationVisitor {
         return .string(string)
     }
     
-    func visitBytes(_ array: [UInt8]) throws(DeserializationError) -> LegacyCodablePrimitive {
-        return .bytes(array)
+    func visitBytes(_ span: RawSpan) throws(DeserializationError) -> LegacyCodablePrimitive {
+        return .bytes(span.withUnsafeBytes { [UInt8]($0) })
     }
     
     func visit(deserializer: inout some CommonStructDeserializer & ~Escapable) throws(DeserializationError) -> LegacyCodablePrimitive {

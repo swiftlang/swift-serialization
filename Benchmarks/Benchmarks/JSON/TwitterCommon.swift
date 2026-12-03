@@ -69,7 +69,7 @@ extension Twitter: CommonDeserializable {
                 field = try keyDeserializer.deserialize(Field.self)
             } andValue: { valueDeserializer throws(DeserializationError) in
                 switch field! {
-                case .statuses: statuses = try valueDeserializer.deserialize([Status].self, capacityHint: 0)
+                case .statuses: statuses = try valueDeserializer.deserialize([Status].self)
                 case .search_metadata: search_metadata = try valueDeserializer.deserialize(SearchMetadata.self)
                 }
             }

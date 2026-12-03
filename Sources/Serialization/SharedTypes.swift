@@ -24,6 +24,12 @@ import ucrt
 import WASILibc
 #endif
 
+#if canImport(CollectionsInternal)
+internal import CollectionsInternal
+#elseif canImport(BasicContainers)
+internal import BasicContainers
+#endif
+
 /// Unsafely discard any lifetime dependency on the `dependent` argument. Return
 /// a value identical to `dependent` with a lifetime dependency on the caller's
 /// borrow scope of the `source` argument.
@@ -79,179 +85,335 @@ extension String {
 /// The base protocol for all deserialization visitors.
 public protocol BaseDeserializationVisitor: ~Copyable & ~Escapable {
     /// The type of value being deserialized.
-    associatedtype DeserializedValue: ~Copyable
+    associatedtype DeserializedValue: ~Copyable & ~Escapable
 }
 
 /// A type that will visit a boolean value from a deserializer to produce a deserialized value.
 public protocol DeserializationBoolVisitor: BaseDeserializationVisitor & ~Copyable & ~Escapable {
     /// Produces a `DeserializedValue` from the boolean encountered by the deserializer
     /// or throws an error if the value is invalid.
+    @_lifetime(immortal)
     func visit(_ bool: Bool) throws(DeserializationError) -> DeserializedValue
 }
 
 public protocol DeserializationNumberVisitor: BaseDeserializationVisitor & ~Copyable & ~Escapable {
     /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
+    @_lifetime(immortal)
     func visit(_ integer: Int) throws(DeserializationError) -> DeserializedValue
     
     /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
+    @_lifetime(immortal)
     func visit(_ integer: Int8) throws(DeserializationError) -> DeserializedValue
     
     /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
+    @_lifetime(immortal)
     func visit(_ integer: Int16) throws(DeserializationError) -> DeserializedValue
     
     /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
+    @_lifetime(immortal)
     func visit(_ integer: Int32) throws(DeserializationError) -> DeserializedValue
     
     /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
+    @_lifetime(immortal)
     func visit(_ integer: Int64) throws(DeserializationError) -> DeserializedValue
     
     /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
+    @_lifetime(immortal)
     func visit(_ integer: Int128) throws(DeserializationError) -> DeserializedValue
     
     /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
+    @_lifetime(immortal)
     func visit(_ integer: UInt) throws(DeserializationError) -> DeserializedValue
     
     /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
+    @_lifetime(immortal)
     func visit(_ integer: UInt8) throws(DeserializationError) -> DeserializedValue
     
     /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
+    @_lifetime(immortal)
     func visit(_ integer: UInt16) throws(DeserializationError) -> DeserializedValue
     
     /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
+    @_lifetime(immortal)
     func visit(_ integer: UInt32) throws(DeserializationError) -> DeserializedValue
     
     /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
+    @_lifetime(immortal)
     func visit(_ integer: UInt64) throws(DeserializationError) -> DeserializedValue
     
     /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
+    @_lifetime(immortal)
     func visit(_ integer: UInt128) throws(DeserializationError) -> DeserializedValue
     
     /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
+    @_lifetime(immortal)
     func visit(_ double: Double) throws(DeserializationError) -> DeserializedValue
     
     /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
+    @_lifetime(immortal)
     func visit(_ float: Float) throws(DeserializationError) -> DeserializedValue
 
 #if !((os(macOS) || targetEnvironment(macCatalyst)) && arch(x86_64)) // Float16 is unavailable on Intel Macs
     /// Produces a `DeserializedValue` from the half-precision value encountered by the deserializer
     /// or throws an error if the value is invalid. The default implementation calls `visit(_:Float)`.
+    @_lifetime(immortal)
     func visit(_ float16: Float16) throws(DeserializationError) -> DeserializedValue
 #endif
 }
 
 /// A type that will visit a numerical value from a deserializer to produce a deserialized value.
 public extension DeserializationNumberVisitor where Self: ~Copyable & ~Escapable {
+    @_lifetime(immortal)
     func visit(_ integer: Int) throws(DeserializationError) -> DeserializedValue { try visit(Int64(integer)) }
+    @_lifetime(immortal)
     func visit(_ integer: Int8) throws(DeserializationError) -> DeserializedValue { try visit(Int64(integer)) }
+    @_lifetime(immortal)
     func visit(_ integer: Int16) throws(DeserializationError) -> DeserializedValue { try visit(Int64(integer)) }
+    @_lifetime(immortal)
     func visit(_ integer: Int32) throws(DeserializationError) -> DeserializedValue { try visit(Int64(integer)) }
+    @_lifetime(immortal)
     func visit(_ integer: Int64) throws(DeserializationError) -> DeserializedValue { throw DeserializationError.unsupportedDeserializationType("Int64") }
+    @_lifetime(immortal)
     func visit(_ integer: Int128) throws(DeserializationError) -> DeserializedValue { throw DeserializationError.unsupportedDeserializationType("Int128") }
+    @_lifetime(immortal)
     func visit(_ integer: UInt) throws(DeserializationError) -> DeserializedValue { try visit(UInt64(integer)) }
+    @_lifetime(immortal)
     func visit(_ integer: UInt8) throws(DeserializationError) -> DeserializedValue { try visit(UInt64(integer)) }
+    @_lifetime(immortal)
     func visit(_ integer: UInt16) throws(DeserializationError) -> DeserializedValue { try visit(UInt64(integer)) }
+    @_lifetime(immortal)
     func visit(_ integer: UInt32) throws(DeserializationError) -> DeserializedValue { try visit(UInt64(integer)) }
+    @_lifetime(immortal)
     func visit(_ integer: UInt64) throws(DeserializationError) -> DeserializedValue { throw DeserializationError.unsupportedDeserializationType("UInt64") }
+    @_lifetime(immortal)
     func visit(_ integer: UInt128) throws(DeserializationError) -> DeserializedValue { throw DeserializationError.unsupportedDeserializationType("UInt128") }
+    @_lifetime(immortal)
     func visit(_ float: Float) throws(DeserializationError) -> DeserializedValue { try visit(Double(float)) }
 #if !((os(macOS) || targetEnvironment(macCatalyst)) && arch(x86_64)) // Float16 is unavailable on Intel Macs
+    @_lifetime(immortal)
     func visit(_ float16: Float16) throws(DeserializationError) -> DeserializedValue { try visit(Float(float16)) }
 #endif
+    @_lifetime(immortal)
     func visit(_ double: Double) throws(DeserializationError) -> DeserializedValue { throw DeserializationError.unsupportedDeserializationType("Double") }
 }
 
 
 /// A type that will visit a string value from a deserializer to produce a deserialized value.
+///
+/// Deserializers call the most specific method that matches how they hold the string:
+///
+/// | The string is...                                                                   | The deserializer calls                      |
+/// |------------------------------------------------------------------------------------|----------------------------------------|
+/// | valid UTF-8 contiguous in the deserialization input, e.g. a JSON string with no escapes   | `visitBorrowedUTF8Bytes(_:)`           |
+/// | made of several pieces, e.g. a JSON string with escapes, or a CBOR chunked string  | `visitUTF8Bytes(_: inout iterator)`    |
+/// | a `String` the deserializer already had, e.g. a deserializer over an in-memory tree          | `visitString(_:)`                      |
+/// | valid UTF-8 in memory the deserializer owns and may reuse                               | `visitUTF8Bytes(_: UTF8Span)`          |
+///
+/// Deserializers only use the pieces form when the string is not contiguous in the input, so strings without escapes
+/// never pay for it. Only `visitUTF8Bytes(_: UTF8Span)` must be implemented. The other methods have default
+/// implementations that end up calling it, so a visitor can opt in to avoiding copies where it matters.
 public protocol DeserializationStringVisitor: BaseDeserializationVisitor & ~Copyable & ~Escapable {
-    /// Produces a `DeserializedValue` from the `UTF8Span` encountered by the deserializer
-    /// or throws an error if the value is invalid. This method must be implemented.
+    /// Produces a `DeserializedValue` from a `UTF8Span` that is only guaranteed to be valid for the duration
+    /// of this call, for example because the deserializer owns it transiently.
+    /// The result must not borrow from `buffer`; copy what you need.
+    ///
+    /// This function must be implemented by conformers.
+    @_lifetime(immortal)
     func visitUTF8Bytes(_ buffer: UTF8Span) throws(DeserializationError) -> DeserializedValue
-    
-    /// Produces a `DeserializedValue` from the string encountered by the deserializer
-    /// or throws an error if the value is invalid. The default implementation calls `visitUTF8Bytes`.
+
+    /// Produces a `DeserializedValue` from a `UTF8Span` that is contiguous in the deserialization input and therefore
+    /// remains valid for as long as the input does, not just for this call.
+    ///
+    /// A visitor whose `DeserializedValue` is non-escapable can return a value that borrows from `span`, avoiding
+    /// any copy; the result then cannot outlive the deserialization input.
+    /// The default implementation calls `visitUTF8Bytes(_:)`, whose result cannot borrow from its argument.
+    @_lifetime(copy span)
+    func visitBorrowedUTF8Bytes(_ span: UTF8Span) throws(DeserializationError) -> DeserializedValue
+
+    /// Produces a `DeserializedValue` from a string that the deserializer can supply in pieces, for example the runs of
+    /// text between the escape sequences of a JSON string, and the deserialized escapes.
+    ///
+    /// Every piece is a complete `UTF8Span`, so no piece splits a Unicode scalar. Pieces may split extended
+    /// grapheme clusters, so do not assume that a piece ends at a character boundary. Concatenating the pieces
+    /// in order gives the string. Where one piece ends and the next begins is up to the deserializer, so only the
+    /// concatenation is meaningful.
+    ///
+    /// Implement this function to avoid building the whole string, for example to compare it or hash it. The
+    /// default implementation gathers the pieces into one buffer, reserving `byteCountHint` if available, and
+    /// calls `visitUTF8Bytes(_:UTF8Span)`.
+    @_lifetime(iterator: copy iterator)
+    @_lifetime(immortal)
+    func visitUTF8Bytes(_ iterator: inout some (DeserializationUTF8Iterator & ~Copyable & ~Escapable)) throws(DeserializationError) -> DeserializedValue
+
+    /// Produces a `DeserializedValue` from a string that the deserializer already had as a `String`.
+    /// The default implementation calls `visitUTF8Bytes(_:)`.
+    @_lifetime(immortal)
     func visitString(_ string: String) throws(DeserializationError) -> DeserializedValue
 }
 
 public extension DeserializationStringVisitor where Self: ~Copyable & ~Escapable {
+    @_lifetime(copy span)
+    func visitBorrowedUTF8Bytes(_ span: UTF8Span) throws(DeserializationError) -> DeserializedValue {
+        try visitUTF8Bytes(span)
+    }
+
+    @_lifetime(immortal)
     func visitString(_ string: String) throws(DeserializationError) -> DeserializedValue {
         // TODO: watchOS/32-bit.
         return try visitUTF8Bytes(string.utf8Span)
     }
+
+    @_lifetime(iterator: copy iterator)
+    @_lifetime(immortal)
+    func visitUTF8Bytes(_ iterator: inout some (DeserializationUTF8Iterator & ~Copyable & ~Escapable)) throws(DeserializationError) -> DeserializedValue {
+        // Most strings are short, so gather them on the stack, and only use the heap when they do not fit.
+        var stack = InlineArray<256, UInt8>(repeating: 0)
+        var count = 0
+        var heap = UniqueArray<UInt8>() // empty: no allocation until it is used
+        var onHeap = false
+        if let hint = iterator.byteCountHint, hint > 256 {
+            heap.reserveCapacity(hint)
+            onHeap = true
+        }
+        while let piece = try iterator.nextChunk() {
+            let length = piece.span.count
+            if !onHeap && count + length <= 256 {
+                var all = stack.mutableSpan
+                let start = count
+                piece.span.withUnsafeBufferPointer { source in
+                    all.withUnsafeMutableBufferPointer { destination in
+                        (destination.baseAddress! + start).update(from: source.baseAddress!, count: length)
+                    }
+                }
+                count += length
+            } else {
+                if !onHeap {
+                    heap.reserveCapacity(Swift.max(512, (count + length) * 2))
+                    heap.append(copying: stack.span.extracting(first: count))
+                    onHeap = true
+                }
+                heap.append(copying: piece.span)
+            }
+        }
+        // Every piece is a `UTF8Span`, which cannot hold a partial scalar, and the concatenation of valid UTF-8
+        // is valid UTF-8, so the result needs no validation.
+        return if onHeap {
+            try visitUTF8Bytes(UTF8Span(unchecked: heap.span, isKnownASCII: false))
+        } else {
+            try visitUTF8Bytes(UTF8Span(unchecked: stack.span.extracting(first: count), isKnownASCII: false))
+        }
+    }
 }
 
 /// A type that will visit a collection of serialized bytes from a deserializer to produce a deserialized value.
+///
+/// Deserializers call the most specific method that matches how they hold the bytes:
+///
+/// | The bytes are...                                                  | The deserializer calls                |
+/// |-------------------------------------------------------------------|----------------------------------|
+/// | contiguous in the deserialization input, e.g. a binary plist data object | `visitBorrowedBytes(_:)`         |
+/// | produced in pieces, e.g. Base64 text or an array of integers      | `visitBytes(_: inout iterator)`  |
+/// | contiguous in memory the deserializer owns and may reuse               | `visitBytes(_: RawSpan)`         |
+///
+/// Only `visitBytes(_: RawSpan)` must be implemented. The other methods have default implementations
+/// that end up calling it, so a visitor can opt in to avoiding copies where it matters.
 public protocol DeserializationBytesVisitor: BaseDeserializationVisitor & ~Copyable & ~Escapable {
-    /// Produces a `DeserializedValue` from the `RawSpan` encountered by the deserializer
-    /// or throws an error if the bytes are invalid.
-    ///
-    /// Deserializers may invoke this function if the serialized data directly includes the bytes inline.
-    /// Implement this function to avoid making an extra copy of the bytes, when possible. If you do
-    /// you must still implement `visitBytes(_:[UInt8])`. The default implementation creates
-    /// a `[UInt8]` from the `span` and calls `visitBytes(_:[UInt8])`.
-    func visitBytes(_ span: RawSpan) throws(DeserializationError) -> DeserializedValue
-    
-    /// Produces a `DeserializedValue` from the byte iterator created by the deserializer or throws
-    /// an error if the bytes are invalid.
-    ///
-    /// Deserializers may invoke this function if the byte sequence can be produced while referencing
-    /// the serialized data without copying it. For example, if a serialization format serializes bytes as
-    /// a Base64 string, the deserializer can avoid making an extra full copy of the data by supplying
-    /// an iterator to this function that progressively deserializes one byte at a time from the Base64
-    /// string.
-    ///
-    /// Implement this function to avoid making an extra copy of the bytes, when possible. If you do
-    /// you must still implement `visitBytes(_:[UInt8])`. The default implementation creates
-    /// a `[UInt8]` from values emitted by the `iterator` and calls `visitBytes(_:[UInt8])`.
-    @_lifetime(iterator: copy iterator)
-    func visitBytes(_ iterator: inout some (DeserializationBytesIterator & ~Copyable & ~Escapable)) throws(DeserializationError) -> DeserializedValue
-    
-    /// Produces a `DeserializedValue` from the `[UInt8]` created by the deserializer or throws
-    /// an error if the bytes are invalid.
-    ///
-    /// Deserializers should invoke this function only if it isn't possible or reasonably efficient to invoke either
-    /// of the above two functions.
+    /// Produces a `DeserializedValue` from bytes that are contiguous in memory but only guaranteed to be
+    /// valid for the duration of this call, for example because the deserializer owns them transiently.
+    /// The result must not borrow from `span`; copy what you need.
     ///
     /// This function must be implemented by conformers.
-    func visitBytes(_ array: [UInt8]) throws(DeserializationError) -> DeserializedValue
+    @_lifetime(immortal)
+    func visitBytes(_ span: RawSpan) throws(DeserializationError) -> DeserializedValue
+
+    /// Produces a `DeserializedValue` from bytes that are contiguous in the deserialization input and therefore remain
+    /// valid for as long as the input does, not just for this call.
+    ///
+    /// Deserializers of formats that store bytes inline, such as binary property lists, call this function.
+    /// A visitor whose `DeserializedValue` is non-escapable can return a value that borrows from `span`,
+    /// for example the `RawSpan` itself, avoiding any copy; the result then cannot outlive the deserialization input.
+    /// The default implementation calls `visitBytes(_:RawSpan)`, whose result cannot borrow from its argument.
+    @_lifetime(copy span)
+    func visitBorrowedBytes(_ span: RawSpan) throws(DeserializationError) -> DeserializedValue
+
+    /// Produces a `DeserializedValue` from bytes that the deserializer can supply in chunks, for example when
+    /// deserialization Base64 text or an array of integers from a text format.
+    ///
+    /// Implement this function to avoid materializing all of the bytes at once. The default
+    /// implementation gathers the chunks into a single buffer, reserving `byteCountHint` if available, and calls
+    /// `visitBytes(_:RawSpan)`.
+    @_lifetime(iterator: copy iterator)
+    @_lifetime(immortal)
+    func visitBytes(_ iterator: inout some (DeserializationBytesIterator & ~Copyable & ~Escapable)) throws(DeserializationError) -> DeserializedValue
 }
 
 public extension DeserializationBytesVisitor where Self: ~Copyable & ~Escapable {
-    func visitBytes(_ span: RawSpan) throws(DeserializationError) -> DeserializedValue {
-        try span.withUnsafeBytes { bytes throws(DeserializationError) in
-            return try visitBytes([UInt8](bytes))
-        }
-        
+    @_lifetime(copy span)
+    func visitBorrowedBytes(_ span: RawSpan) throws(DeserializationError) -> DeserializedValue {
+        try visitBytes(span)
     }
+
     @_lifetime(iterator: copy iterator)
+    @_lifetime(immortal)
     func visitBytes(_ iterator: inout some (DeserializationBytesIterator & ~Copyable & ~Escapable)) throws(DeserializationError) -> DeserializedValue {
-        var bytes = [UInt8]()
-        while let b = try iterator.next() {
-            bytes.append(b)
+        var bytes = UniqueArray<UInt8>(minimumCapacity: iterator.byteCountHint ?? 0)
+        while let chunk = try iterator.nextChunk() {
+            chunk.withUnsafeBytes { buffer -> Void in
+                bytes.append(copying: Span(_unsafeElements: buffer.bindMemory(to: UInt8.self)))
+            }
         }
-        return try visitBytes(bytes)
+        return try visitBytes(bytes.span.bytes)
     }
 }
 
 
-/// A non-escapable iterator of bytes originating from a deserializer.
+/// A non-escapable source of byte chunks originating from a deserializer.
 public protocol DeserializationBytesIterator: ~Copyable & ~Escapable {
-    /// Advances to the next byte and returns it, or nil if no next byte exists.
-    /// - throws: An error if deserialization the next byte fails.
-    mutating func next() throws(DeserializationError) -> UInt8?
+    /// The total number of bytes this iterator will produce, or an upper bound, if known.
+    var byteCountHint: Int? { get }
+
+    /// Advances to the next chunk of bytes and returns it, or nil if no bytes remain.
+    ///
+    /// The returned bytes are valid until the next call to this function.
+    /// - throws: An error if deserialization the next chunk fails.
+    @_lifetime(&self)
+    mutating func nextChunk() throws(DeserializationError) -> RawSpan?
+}
+
+public extension DeserializationBytesIterator where Self: ~Copyable & ~Escapable {
+    package var byteCountHint: Int? { nil }
+}
+
+/// A non-escapable source of the pieces of a string originating from a deserializer.
+public protocol DeserializationUTF8Iterator: ~Copyable & ~Escapable {
+    /// The total number of UTF-8 bytes this iterator will produce, or an upper bound, if known.
+    var byteCountHint: Int? { get }
+
+    /// Advances to the next piece of the string and returns it, or nil if no pieces remain.
+    ///
+    /// The returned `UTF8Span` is a complete piece, so it never splits a Unicode scalar, and it is valid until
+    /// the next call to this function.
+    /// - throws: An error if deserialization the next piece fails.
+    @_lifetime(&self)
+    mutating func nextChunk() throws(DeserializationError) -> UTF8Span?
+}
+
+public extension DeserializationUTF8Iterator where Self: ~Copyable & ~Escapable {
+    package var byteCountHint: Int? { nil }
 }
 
 public protocol DeserializationFieldUTF8SpanComparator: ~Escapable {
@@ -862,3 +1024,56 @@ private struct _IntCodingKey: CodingKey {
     }
 }
 #endif
+
+/// Deserializes Base64 text that is contiguous in memory into chunks of bytes.
+///
+/// Each chunk is a whole number of four-character groups, so no state carries from one chunk
+/// to the next. The deserialization itself is `Base64._deserialize`, which only vectorizes large inputs, hence the
+/// large chunks: 1024 four-character groups deserialize to 3072 bytes.
+package struct Base64ChunkIterator: DeserializationBytesIterator, ~Copyable, ~Escapable {
+    private static var charactersPerChunk: Int { 4096 }
+
+    private let text: Span<UInt8>
+    private var offset = 0
+    private var scratch = InlineArray<3072, UInt8>(repeating: 0)
+    package let byteCountHint: Int?
+
+    @_lifetime(copy text)
+    package init(text: Span<UInt8>) {
+        self.text = text
+        self.byteCountHint = Base64.deserializedLength(of: text)
+    }
+
+    @_lifetime(&self)
+    package mutating func nextChunk() throws(DeserializationError) -> RawSpan? {
+        guard byteCountHint != nil else { throw Base64.DecodingError.invalidLength.serializationError }
+        guard offset < text.count else { return nil }
+        let end = min(offset &+ Self.charactersPerChunk, text.count)
+        // Padding is only valid at the very end of the text.
+        if end < text.count, text[end &- 1] == Base64.serializePaddingCharacter {
+            throw Base64.DecodingError.unexpectedPaddingCharacter.serializationError
+        }
+        var count = 0
+        do throws(Base64.DecodingError) {
+            var output = scratch.mutableSpan
+            count = try Base64._deserialize(from: text.extracting(offset..<end), into: &output)
+        } catch {
+            throw error.serializationError
+        }
+        offset = end
+        return scratch.span.bytes.extracting(first: count)
+    }
+}
+
+extension Base64.DecodingError {
+    var serializationError: DeserializationError {
+        switch self {
+        case .invalidLength:
+            DeserializationError.dataCorrupted(debugDescription: "Invalid Base64 data: the length is not a multiple of four")
+        case .invalidCharacter(let byte):
+            DeserializationError.dataCorrupted(debugDescription: "Invalid Base64 data: unexpected byte \(byte)")
+        case .unexpectedPaddingCharacter:
+            DeserializationError.dataCorrupted(debugDescription: "Invalid Base64 data: unexpected padding")
+        }
+    }
+}

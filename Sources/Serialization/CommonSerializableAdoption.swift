@@ -124,9 +124,24 @@ extension Dictionary: CommonSerializable where Key: StructureKeyRepresentable, V
 
 extension Array: CommonSerializable where Element: CommonSerializable {
     public func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
-        try serializer.serializeArray(self)
+        try serializer.serialize(self.span)
     }
 }
+
+extension ContiguousArray: CommonSerializable where Element: CommonSerializable {
+    public func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
+        try serializer.serialize(self.span)
+    }
+}
+
+#if compiler(>=6.4)
+@available(anyAppleOS 27.0, *)
+extension UniqueArray: CommonSerializable where Element: CommonSerializable & ~Copyable {
+    public func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
+        try serializer.serialize(self.span)
+    }
+}
+#endif
 
 extension Optional: CommonSerializable where Wrapped: CommonSerializable {
     public func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
@@ -153,11 +168,7 @@ extension InlineArray: CommonSerializable where Element: CommonSerializable & ~C
     @inline(__always)
     @_alwaysEmitIntoClient
     public func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
-        try serializer.serializeArray(elementCount: count) { arraySerializer throws(SerializationError) in
-            for i in indices {
-                try arraySerializer.serialize(self[i])
-            }
-        }
+        try serializer.serialize(self.span)
     }
 }
 

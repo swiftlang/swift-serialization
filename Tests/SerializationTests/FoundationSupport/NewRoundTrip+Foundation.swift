@@ -111,10 +111,6 @@ extension Data: CommonDeserializable {
                 Data($0)
             }
         }
-
-        func visitBytes(_ array: [UInt8]) throws(DeserializationError) -> DeserializedValue {
-            Data(array)
-        }
     }
 
     public static func deserialize(from deserializer: inout some (CommonDeserializer & ~Escapable)) throws(DeserializationError) -> Self {

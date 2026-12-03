@@ -204,6 +204,7 @@ extension JSONParserDeserializer {
         }
         
         @_lifetime(self: copy self)
+        @_lifetime(copy self)
         mutating func deserializeUnhintedNumber<V: JSONDeserializationVisitor & ~Copyable & ~Escapable>(_ visitor: borrowing V, isNegative: Bool) throws(DeserializationError) -> V.DeserializedValue {
             // Check if the visitor wants arbitrary precision numbers
             if visitor.prefersArbitraryPrecisionNumbers {
@@ -222,23 +223,24 @@ extension JSONParserDeserializer {
         }
         
         @_lifetime(self: copy self)
+        @_lifetime(copy self)
         mutating func deserializeUnhintedNumberCommon<V: DeserializationNumberVisitor & ~Copyable & ~Escapable>(_ visitor: borrowing V, isNegative: Bool) throws(DeserializationError) -> V.DeserializedValue {
             do throws(_JSONDeserializationError) {
                 // TODO: Consider constraining the visited integer type to the smallest that will fit it. Default visitor implementations would promote back to the largest implemented visitor.
                 if isNegative {
                     reader.moveReaderIndex(forwardBy: 1) // consume '-'
                     if case let .pureInteger(integer) = try reader._parseIntegerDigits(isNegative: true) as DocumentReader.IntegerParseResult<Int64> ^^ .jsonError {
-                        return try visitor.visit(integer) ^^ .deserializationError
+                        return try visitor.visit(integer) ^^ .visitorError
                     }
                     // retry as floating point, push back `-`
                     reader.moveReaderIndex(forwardBy: -1)
                 } else {
                     if case let .pureInteger(integer) = try reader._parseIntegerDigits(isNegative: false) as DocumentReader.IntegerParseResult<UInt64> ^^ .jsonError {
-                        return try visitor.visit(integer) ^^ .deserializationError
+                        return try visitor.visit(integer) ^^ .visitorError
                     }
                 }
                 let double = try reader.parseFloatingPoint(as: Double.self) ^^ .jsonError
-                return try visitor.visit(double) ^^ .deserializationError
+                return try visitor.visit(double) ^^ .visitorError
             } catch {
                 switch error {
                 case .json(let error):

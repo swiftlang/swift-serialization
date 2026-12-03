@@ -273,7 +273,9 @@ public struct JSONPrimitiveDeserializer: JSONDeserializerProtocol {
         }
     }
 
-    public mutating func deserializeStruct<T: ~Copyable>(_ closure: (inout StructDeserializer) throws(DeserializationError) -> T) throws(DeserializationError) -> T {
+    @_lifetime(immortal)
+
+    public mutating func deserializeStruct<T: ~Copyable & ~Escapable>(_ closure: (inout StructDeserializer) throws(DeserializationError) -> T) throws(DeserializationError) -> T {
         guard case let .dictionary(elements) = value else {
             throw value.typeMismatchError(expectedTypeDescription: "dictionary", at: self.structurePath)
         }
@@ -282,7 +284,9 @@ public struct JSONPrimitiveDeserializer: JSONDeserializerProtocol {
         return try closure(&deserializer)
     }
     
-    public mutating func deserializeArray<T: ~Copyable>(_ closure: (inout ArrayDeserializer) throws(DeserializationError) -> T) throws(DeserializationError) -> T {
+    @_lifetime(immortal)
+    
+    public mutating func deserializeArray<T: ~Copyable & ~Escapable>(_ closure: (inout ArrayDeserializer) throws(DeserializationError) -> T) throws(DeserializationError) -> T {
         guard case let .array(array) = value else {
             throw value.typeMismatchError(expectedTypeDescription: "array", at: self.structurePath)
         }
@@ -319,50 +323,6 @@ public struct JSONPrimitiveDeserializer: JSONDeserializerProtocol {
 
         var structDeserializer = try StructDeserializer(elements: associatedElements, options: self.options, structurePath: self.structurePath.appending(caseName), depth: self.depth)
         return try valueDeserializer(&structDeserializer)
-    }
-        
-    // TODO: See below on [Element] deserializer for relevant comments.
-    public mutating func deserialize<Key: StructureKeyRepresentable, Value: JSONDeserializable>(_: [Key:Value].Type, capacityHint: Int = 0) throws(DeserializationError) -> [Key:Value] {
-        guard case let .dictionary(elements) = value else {
-            throw value.typeMismatchError(expectedTypeDescription: "dictionary", at: self.structurePath)
-        }
-        
-        let options = self.options
-        var deserializer = JSONPrimitiveDeserializer(value: .null, options: options, structurePath: self.structurePath.appending(""), depth: self.depth)
-        let mapped = try elements.map { pair throws(DeserializationError) in
-            deserializer.structurePath.replaceLast(with: pair.key)
-            deserializer.value = pair.value
-            return (try Key.serializationStringKeyVisitor.visitString(pair.key), try deserializer.deserialize(Value.self))
-        }
-        return Dictionary(mapped, uniquingKeysWith: { (existing, new) in existing })
-    }
-        
-    public mutating func deserialize<Element: JSONDeserializable>(_: [Element].Type, capacityHint: Int = 0) throws(DeserializationError) -> [Element] {
-        guard case let .array(array) = value else {
-            throw value.typeMismatchError(expectedTypeDescription: "array", at: self.structurePath)
-        }
-        
-        let options = self.options
-        var deserializer = JSONPrimitiveDeserializer(value: .null, options: options, structurePath: self.structurePath.appending(index: -1), depth: self.depth)
-        return try array.map { el throws(DeserializationError) in
-            deserializer.structurePath.incrementLast()
-            deserializer.value = el
-            return try deserializer.deserialize(Element.self)
-        }
-    }
-    
-    public mutating func deserialize<Element: JSONDeserializableWithContext>(_: [Element].Type, context: inout Element.JSONDeserializationContext, capacityHint: Int = 0) throws(DeserializationError) -> [Element] {
-        guard case let .array(array) = value else {
-            throw value.typeMismatchError(expectedTypeDescription: "array", at: self.structurePath)
-        }
-        
-        let options = self.options
-        var deserializer = JSONPrimitiveDeserializer(value: .null, options: options, structurePath: self.structurePath.appending(index: -1), depth: self.depth)
-        return try array.map { el throws(DeserializationError) in
-            deserializer.structurePath.incrementLast()
-            deserializer.value = el
-            return try deserializer.deserialize(Element.self, context: &context)
-        }
     }
 }
 
@@ -513,6 +473,7 @@ extension JSONPrimitiveDeserializer {
         return string
     }
     
+    @_lifetime(immortal)
     public func deserializeString<V: DeserializationStringVisitor & ~Copyable & ~Escapable>(_ visitor: borrowing V) throws(DeserializationError) -> V.DeserializedValue {
         let string = try self.deserialize(String.self)
         return try visitor.visitString(string)
@@ -537,6 +498,7 @@ extension JSONPrimitiveDeserializer {
         try closure(&copy)
     }
     
+    @_lifetime(immortal)
     func deserializeUnhintedNumber<V: JSONDeserializationVisitor & ~Copyable & ~Escapable>(_ visitor: borrowing V, number: JSONPrimitive.Number) throws(DeserializationError) -> V.DeserializedValue {
         // Check if the visitor wants arbitrary precision numbers
         if visitor.prefersArbitraryPrecisionNumbers {
@@ -546,6 +508,7 @@ extension JSONPrimitiveDeserializer {
         return try deserializeUnhintedNumberCommon(visitor, number: number)
     }
     
+    @_lifetime(immortal)
     func deserializeUnhintedNumberCommon<V: DeserializationNumberVisitor & ~Copyable & ~Escapable>(_ visitor: borrowing V, number: JSONPrimitive.Number) throws(DeserializationError) -> V.DeserializedValue {
         do throws(_JSONDeserializationError) {
             return try number.visit(visitor)
@@ -559,6 +522,7 @@ extension JSONPrimitiveDeserializer {
         }
     }
     
+    @_lifetime(immortal)
     public func deserializeAny<V: JSONDeserializationVisitor & ~Copyable & ~Escapable>(_ visitor: borrowing V) throws(DeserializationError) -> V.DeserializedValue {
         switch value {
         case .string(let string):
@@ -617,38 +581,9 @@ extension JSONPrimitiveDeserializer {
 
 extension JSONPrimitiveDeserializer: CommonDeserializer {
     // TODO: Default implementation?
-    public mutating func deserializeDictionary<T: ~Copyable>(_ closure: (inout StructDeserializer) throws(DeserializationError) -> T) throws(DeserializationError) -> T {
+    @_lifetime(immortal)
+    public mutating func deserializeDictionary<T: ~Copyable & ~Escapable>(_ closure: (inout StructDeserializer) throws(DeserializationError) -> T) throws(DeserializationError) -> T {
         try deserializeStruct(closure)
-    }
-    
-    // TODO: These two methods might require the JSONDeserializable & CommonDeserializable technique for disambiguation. Also, consider `: Decodable`?
-    public mutating func deserialize<Key: StructureKeyRepresentable & Hashable, Value: CommonDeserializable>(_: [Key : Value].Type, capacityHint: Int) throws(DeserializationError) -> [Key : Value] {
-        guard case let .dictionary(elements) = value else {
-            throw value.typeMismatchError(expectedTypeDescription: "dictionary", at: self.structurePath)
-        }
-        
-        let options = self.options
-        var deserializer = JSONPrimitiveDeserializer(value: .null, options: options, structurePath: structurePath.appending(""), depth: self.depth)
-        let mapped = try elements.map { pair throws(DeserializationError) in
-            deserializer.structurePath.replaceLast(with: pair.key)
-            deserializer.value = pair.value
-            return (try Key.serializationStringKeyVisitor.visitString(pair.key), try deserializer.deserialize(Value.self))
-        }
-        return Dictionary(mapped, uniquingKeysWith: { (existing, new) in existing })
-    }
-    
-    public mutating func deserialize<Element: CommonDeserializable>(_: [Element].Type, capacityHint: Int) throws(DeserializationError) -> [Element] {
-        guard case let .array(array) = value else {
-            throw value.typeMismatchError(expectedTypeDescription: "array", at: self.structurePath)
-        }
-        
-        let options = self.options
-        var deserializer = JSONPrimitiveDeserializer(value: .null, options: options, structurePath: structurePath.appending(index: -1), depth: self.depth)
-        return try array.map { el throws(DeserializationError) in
-            deserializer.structurePath.incrementLast()
-            deserializer.value = el
-            return try deserializer.deserialize(Element.self)
-        }
     }
     
     // TODO: Default implementation?
@@ -656,6 +591,7 @@ extension JSONPrimitiveDeserializer: CommonDeserializer {
         true
     }
     
+    @_lifetime(immortal)
     public mutating func deserializeAny<V : CommonDeserializationVisitor>(_ visitor: V) throws(DeserializationError) -> V.DeserializedValue {
         let result: V.DeserializedValue
         switch self.value {
@@ -679,22 +615,26 @@ extension JSONPrimitiveDeserializer: CommonDeserializer {
         return result
     }
     
-    struct JSONPrimitiveStringByteIterator: JSONByteIterator {
-        var iterator: String.UTF8View.Iterator
-        
-        init(string: String) {
-            self.iterator = string.utf8.makeIterator()
-        }
-        
-        mutating func nextByte() -> UInt8? {
-            self.iterator.next()
-        }
-        
-        func finish() {}
-    }
-    
     struct JSONPrimitiveArrayByteIterator: DeserializationBytesIterator {
         var iterator: [JSONPrimitive].Iterator
+        var scratch = InlineArray<256, UInt8>(repeating: 0)
+        let byteCountHint: Int?
+        
+        init(iterator: [JSONPrimitive].Iterator, count: Int) {
+            self.iterator = iterator
+            self.byteCountHint = count
+        }
+        
+        @_lifetime(&self)
+        mutating func nextChunk() throws(DeserializationError) -> RawSpan? {
+            var count = 0
+            while count < scratch.count, let byte = try self.next() {
+                scratch[count] = byte
+                count &+= 1
+            }
+            guard count > 0 else { return nil }
+            return scratch.span.bytes.extracting(first: count)
+        }
         
         mutating func next() throws(DeserializationError) -> UInt8? {
             guard let nextValue = iterator.next() else {
@@ -709,17 +649,17 @@ extension JSONPrimitiveDeserializer: CommonDeserializer {
     }
     
     
+    @_lifetime(immortal)
     public mutating func deserializeBytes<V: DeserializationBytesVisitor>(_ visitor: V) throws(DeserializationError) -> V.DeserializedValue {
         do throws(_JSONDeserializationError) {
             switch self.value {
             case .string(let string):
-                var iterator = JSONBase64ByteIterator(iterator: JSONPrimitiveStringByteIterator(string: string))
-                let result = try visitor.visitBytes(&iterator) ^^ .deserializationError
-                try iterator.finish() ^^ .jsonError
-                return result
+                let content = string.utf8Span
+                var iterator = Base64ChunkIterator(text: content.span)
+                return try visitor.visitBytes(&iterator) ^^ .visitorError
             case .array(let array):
-                var iterator = JSONPrimitiveArrayByteIterator(iterator: array.makeIterator())
-                let result = try visitor.visitBytes(&iterator) ^^ .deserializationError
+                var iterator = JSONPrimitiveArrayByteIterator(iterator: array.makeIterator(), count: array.count)
+                let result = try visitor.visitBytes(&iterator) ^^ .visitorError
                 return result
             default:
                 throw .deserialization(self.value.typeMismatchError(expectedTypeDescription: "base64 string or byte array", at: self.structurePath))

@@ -460,7 +460,8 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Escapable {
 
 
     @_lifetime(self: copy self)
-    public mutating func deserializeStruct<T: ~Copyable>(_ closure: (inout StructDeserializer) throws(DeserializationError) -> T) throws(DeserializationError) -> T {
+    @_lifetime(copy self)
+    public mutating func deserializeStruct<T: ~Copyable & ~Escapable>(_ closure: (inout StructDeserializer) throws(DeserializationError) -> T) throws(DeserializationError) -> T {
         var dictionaryNode: InlineArray = [
             StructurePathNode.newDictionaryNode(withParent: state.currentTopStructurePathNode)
         ]
@@ -494,13 +495,15 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Escapable {
     }
     
     @_lifetime(self: copy self)
-    public mutating func deserializeDictionary<T: ~Copyable>(_ closure: (inout DictionaryDeserializer) throws(DeserializationError) -> T) throws(DeserializationError) -> T {
+    @_lifetime(copy self)
+    public mutating func deserializeDictionary<T: ~Copyable & ~Escapable>(_ closure: (inout DictionaryDeserializer) throws(DeserializationError) -> T) throws(DeserializationError) -> T {
         try self.deserializeStruct(closure)
     }
     
     
     @_lifetime(self: copy self)
-    public mutating func deserializeArray<T: ~Copyable>(_ closure: (inout ArrayDeserializer) throws(DeserializationError) -> T) throws(DeserializationError) -> T {
+    @_lifetime(copy self)
+    public mutating func deserializeArray<T: ~Copyable & ~Escapable>(_ closure: (inout ArrayDeserializer) throws(DeserializationError) -> T) throws(DeserializationError) -> T {
         var arrayNode: InlineArray = [
             StructurePathNode.newArrayNode(withParent: state.currentTopStructurePathNode)
         ]
@@ -674,48 +677,6 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Escapable {
         state.reader.moveReaderIndex(forwardBy: 1) // consume colon
     }
     
-    // TODO: See below on [Element] deserializer for relevant comments.
-    @inlinable
-    @_lifetime(self: copy self)
-    public mutating func deserialize<Key: StructureKeyRepresentable, Value: JSONDeserializable>(_: [Key:Value].Type, capacityHint: Int = 0) throws(DeserializationError) -> [Key:Value] {
-        do throws(_JSONDeserializationError) {
-            try parseDictionaryBeginning() ^^ .jsonError
-            
-            guard try prepareForDictKey(first: true) ^^ .jsonError else {
-                return [:]
-            }
-            
-            var result = [Key:Value]()
-            if capacityHint > 0 {
-                result.reserveCapacity(capacityHint)
-            }
-            
-            // TODO: Append to serializationpath.
-            
-            repeat {
-                let parsed = try state.reader.parsedStringContentAndTrailingQuote()
-                let key = switch parsed {
-                case .span(let span):
-                    try Key.serializationStringKeyVisitor.visitUTF8Bytes(span) ^^ .deserializationError
-                case .string(let string, _):
-                    try Key.serializationStringKeyVisitor.visitString(string) ^^ .deserializationError
-                }
-                try prepareForDictValue() ^^ .jsonError
-                let value = try self.deserialize(Value.self) ^^ .deserializationError
-                result[key] = value
-            } while try prepareForDictKey(first: false) ^^ .jsonError
-            
-            return result
-        } catch {
-            switch error {
-            case .json(let error):
-                throw error.at(self.structurePath)
-            case .deserialization(let error):
-                throw error.addingIfNecessary(structurePath: self.structurePath)
-            }
-        }
-    }
-    
     @usableFromInline
     @_lifetime(self: copy self)
     internal mutating func parseArrayBeginning() throws(JSONError) {
@@ -755,98 +716,6 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Escapable {
         assert(state.reader.peek() == ._closebracket)
         state.reader.moveReaderIndex(forwardBy: 1) // Consume close bracket
         state.depth -= 1
-    }
-    
-    @inlinable
-    @_lifetime(self: copy self)
-    public mutating func deserialize<Element: JSONDeserializable>(_: [Element].Type, capacityHint: Int = 0) throws(DeserializationError) -> [Element] {
-        do throws(_JSONDeserializationError) {
-            try parseArrayBeginning() ^^ .jsonError
-            
-            guard try prepareForArrayElement(first: true) ^^ .jsonError else {
-                return []
-            }
-            
-            var result = [Element]()
-            if capacityHint > 0 {
-                result.reserveCapacity(capacityHint)
-            }
-            
-            var arrayNode: InlineArray = [
-                StructurePathNode.array(-1, parent: state.currentTopStructurePathNode)
-            ]
-            var nodeSpan = arrayNode.mutableSpan
-            state.currentTopStructurePathNode = nodeSpan.withUnsafeMutableBufferPointer {
-                $0.baseAddress!
-            }
-            defer {
-                withExtendedLifetime(nodeSpan) {
-                    state.currentTopStructurePathNode.unwindToParent()
-                }
-            }
-            
-            repeat {
-                state.currentTopStructurePathNode.pointee.incrementArrayIndex()
-                
-                let value = try self.deserialize(Element.self) ^^ .deserializationError
-                result.append(value)
-            } while try prepareForArrayElement(first: false) ^^ .jsonError
-            
-            return result
-        } catch {
-            switch error {
-            case .json(let error):
-                throw error.at(self.structurePath)
-            case .deserialization(let error):
-                throw error
-            }
-        }
-    }
-    
-    @inlinable
-    @_lifetime(self: copy self)
-    public mutating func deserialize<Element: JSONDeserializableWithContext>(_: [Element].Type, context: inout Element.JSONDeserializationContext, capacityHint: Int = 0) throws(DeserializationError) -> [Element] {
-        do throws(_JSONDeserializationError) {
-            try parseArrayBeginning() ^^ .jsonError
-            
-            guard try prepareForArrayElement(first: true) ^^ .jsonError else {
-                return []
-            }
-            
-            var result = [Element]()
-            if capacityHint > 0 {
-                result.reserveCapacity(capacityHint)
-            }
-            
-            var arrayNode: InlineArray = [
-                StructurePathNode.array(-1, parent: state.currentTopStructurePathNode)
-            ]
-            var nodeSpan = arrayNode.mutableSpan
-            state.currentTopStructurePathNode = nodeSpan.withUnsafeMutableBufferPointer {
-                $0.baseAddress!
-            }
-            defer {
-                withExtendedLifetime(nodeSpan) {
-                    state.currentTopStructurePathNode.unwindToParent()
-                }
-            }
-            
-            repeat {
-                state.currentTopStructurePathNode.pointee.incrementArrayIndex()
-                
-                let value = try Element.deserialize(from: &self, context: &context) ^^ .deserializationError
-                result.append(value)
-            } while try prepareForArrayElement(first: false) ^^ .jsonError
-            
-            return result
-        } catch {
-            switch error {
-            case .json(let error):
-                throw error.at(self.structurePath)
-            case .deserialization(let error):
-                throw error
-            }
-        }
     }
     
     @_lifetime(self: copy self)
@@ -1057,20 +926,27 @@ extension JSONParserDeserializer {
         }
     }
     
-    @inlinable
     @_lifetime(self: copy self)
+    @_lifetime(copy self)
     public mutating func deserializeString<V: DeserializationStringVisitor & ~Copyable & ~Escapable>(_ visitor: borrowing V) throws(DeserializationError) -> V.DeserializedValue {
         do throws(_JSONDeserializationError) {
             let byte = try state.reader.consumeWhitespaceAndPeek() ^^ .jsonError
             switch byte {
             case ._quote:
                 state.reader.moveReaderIndex(forwardBy: 1) // consume start quote.
-                let parsed = try state.reader.parsedStringContentAndTrailingQuote()
-                switch parsed {
-                case .span(let span):
-                    return try visitor.visitUTF8Bytes(span) ^^ .deserializationError
-                case .string(let string, _):
-                    return try visitor.visitString(string) ^^ .deserializationError
+                switch try state.reader.beginString() {
+                case .verbatim(let span):
+                    // The span is part of the deserialization input. This is explicit instead of `^^` so that the compiler
+                    // checks how the result may depend on `span`; `.visitorError` asserts that it does not.
+                    do throws(DeserializationError) { return try visitor.visitBorrowedUTF8Bytes(span) } catch { throw .deserialization(error) }
+                case .escaped(let start):
+                    // The text is not contiguous in the input, so the visitor gets it in pieces, and deserialization
+                    // each escape only happens as the visitor asks for the next piece.
+                    var pieces = StringPieceIterator(state: state, start: start)
+                    let result = try visitor.visitUTF8Bytes(&pieces) ^^ .visitorError
+                    try pieces.finish() ^^ .jsonError
+                    self.state.copyRelevantState(from: pieces.state)
+                    return result
                 }
             default:
                 throw .deserialization(state.deserializationError(expectedTypeDescription: "string"))
@@ -1132,6 +1008,7 @@ extension JSONParserDeserializer {
     }
 
     @_lifetime(self: copy self)
+    @_lifetime(copy self)
     public mutating func deserializeAny<V: JSONDeserializationVisitor & ~Copyable & ~Escapable>(_ visitor: borrowing V) throws(DeserializationError) -> V.DeserializedValue {
         // TODO: Add serialization path
         do throws(_JSONDeserializationError) {
@@ -1139,25 +1016,25 @@ extension JSONParserDeserializer {
             let result: V.DeserializedValue
             switch byte {
             case ._quote:
-                result = try self.deserializeString(visitor) ^^ .deserializationError
+                result = try self.deserializeString(visitor) ^^ .visitorError
             case ._openbrace:
                 result = try self.deserializeDictionary { dictDeserializer throws(DeserializationError) in
                     try visitor.visit(deserializer: &dictDeserializer)
-                } ^^ .deserializationError
+                } ^^ .visitorError
             case ._openbracket:
                 result = try self.deserializeArray { seqDeserializer throws(DeserializationError) in
                     try visitor.visit(deserializer: &seqDeserializer)
-                } ^^ .deserializationError
+                } ^^ .visitorError
             case UInt8(ascii: "f"), UInt8(ascii: "t"):
                 let bool = try state.reader.readBool() ^^ .jsonError
-                result = try visitor.visit(bool) ^^ .deserializationError
+                result = try visitor.visit(bool) ^^ .visitorError
             case UInt8(ascii: "n"):
                 try state.reader.readNull() ^^ .jsonError
-                result = try visitor.visitNone() ^^ .deserializationError
+                result = try visitor.visitNone() ^^ .visitorError
             case UInt8(ascii: "-"):
-                result = try state.deserializeUnhintedNumber(visitor, isNegative: true) ^^ .deserializationError
+                result = try state.deserializeUnhintedNumber(visitor, isNegative: true) ^^ .visitorError
             case _asciiNumbers:
-                result = try state.deserializeUnhintedNumber(visitor, isNegative: false) ^^ .deserializationError
+                result = try state.deserializeUnhintedNumber(visitor, isNegative: false) ^^ .visitorError
             case ._space, ._return, ._newline, ._tab:
                 fatalError("Expected that all white space is consumed")
             default:
@@ -1383,85 +1260,12 @@ extension JSONParserDeserializer: CommonDeserializer {
         try T.deserialize(from: &self)
     }
     
-    @inlinable
-    @_lifetime(self: copy self)
-    public mutating func deserialize<Key: StructureKeyRepresentable, Value: CommonDeserializable>(_: [Key:Value].Type, capacityHint: Int) throws(DeserializationError) -> [Key:Value] {
-        do throws(_JSONDeserializationError) {
-            try parseDictionaryBeginning() ^^ .jsonError
-            
-            guard try prepareForDictKey(first: true) ^^ .jsonError else {
-                return [:]
-            }
-            
-            var result = [Key:Value]()
-            if capacityHint > 0 {
-                result.reserveCapacity(capacityHint)
-            }
-            
-            // TODO: Append to serializationpath.
-            
-            repeat {
-                let parsed = try state.reader.parsedStringContentAndTrailingQuote()
-                let key = switch parsed {
-                case .span(let span):
-                    try Key.serializationStringKeyVisitor.visitUTF8Bytes(span) ^^ .deserializationError
-                case .string(let string, _):
-                    try Key.serializationStringKeyVisitor.visitString(string) ^^ .deserializationError
-                }
-                try prepareForDictValue() ^^ .jsonError
-                let value = try self.deserialize(Value.self) ^^ .deserializationError
-                result[key] = value
-            } while try prepareForDictKey(first: false) ^^ .jsonError
-            
-            return result
-        } catch {
-            switch error {
-            case .json(let error):
-                throw error.at(self.structurePath)
-            case .deserialization(let error):
-                throw error.addingIfNecessary(structurePath: self.structurePath)
-            }
-        }
-    }
-    
-    @inlinable
-    @_lifetime(self: copy self)
-    public mutating func deserialize<Element: CommonDeserializable>(_: [Element].Type, capacityHint: Int) throws(DeserializationError) -> [Element] {
-        do throws(_JSONDeserializationError) {
-            try parseArrayBeginning() ^^ .jsonError
-            
-            guard try prepareForArrayElement(first: true) ^^ .jsonError else {
-                return []
-            }
-            
-            var result = [Element]()
-            if capacityHint > 0 {
-                result.reserveCapacity(capacityHint)
-            }
-            
-            // TODO: Append to StructurePath
-            
-            repeat {
-                let value = try self.deserialize(Element.self) ^^ .deserializationError
-                result.append(value)
-            } while try prepareForArrayElement(first: false) ^^ .jsonError
-            
-            return result
-        } catch {
-            switch error {
-            case .json(let error):
-                throw error.at(self.structurePath)
-            case .deserialization(let error):
-                throw error
-            }
-        }
-    }
-
     internal
     struct JSONBytesArrayIterator: DeserializationBytesIterator, ~Copyable, ~Escapable {
         var state: ParserState
         var first = true
         var foundCloseBracket = false
+        var scratch = InlineArray<256, UInt8>(repeating: 0)
 
         @_lifetime(copy incomingState)
         init(state incomingState: ParserState) {
@@ -1481,6 +1285,17 @@ extension JSONParserDeserializer: CommonDeserializer {
             }
         }
         
+        @_lifetime(&self)
+        mutating func nextChunk() throws(DeserializationError) -> RawSpan? {
+            var count = 0
+            while count < scratch.count, let byte = try self.next() {
+                scratch[count] = byte
+                count &+= 1
+            }
+            guard count > 0 else { return nil }
+            return scratch.span.bytes.extracting(first: count)
+        }
+
         @_lifetime(self: copy self)
         mutating func next() throws(DeserializationError) -> UInt8? {
             do {
@@ -1509,40 +1324,8 @@ extension JSONParserDeserializer: CommonDeserializer {
         }
     }
     
-    struct JSONParserStringByteIterator: JSONByteIterator, ~Copyable, ~Escapable {
-        var state: ParserState
-        var foundCloseQuote = false
-        
-        @_lifetime(copy state)
-        init(state: ParserState) {
-            self.state = state
-        }
-        
-        mutating func nextByte() throws(JSONError) -> UInt8? {
-            if foundCloseQuote { return nil }
-            
-            guard let nextChar = state.reader.read() else {
-                throw .unexpectedEndOfFile
-            }
-            guard nextChar != ._quote else {
-                foundCloseQuote = true
-                return nil
-            }
-            
-            return nextChar
-        }
-        
-        mutating func finish() throws(JSONError) {
-            if !foundCloseQuote {
-                while state.reader.peek() != ._quote {
-                    state.reader.moveReaderIndex(forwardBy: 1)
-                }
-                state.reader.moveReaderIndex(forwardBy: 1) // Skip end quote.
-            }
-        }
-    }
-    
     @_lifetime(self: copy self)
+    @_lifetime(copy self)
     public mutating func deserializeBytes<V: DeserializationBytesVisitor>(_ visitor: V) throws(DeserializationError) -> V.DeserializedValue {
         // TODO: Add structurePath to visitor errors.
         do throws(_JSONDeserializationError) {
@@ -1551,15 +1334,19 @@ extension JSONParserDeserializer: CommonDeserializer {
             switch byte {
             case ._quote:
                 state.reader.moveReaderIndex(forwardBy: 1) // consume quote
-                var b64Iterator = JSONBase64ByteIterator(iterator: JSONParserStringByteIterator(state: self.state))
-                let result = try visitor.visitBytes(&b64Iterator) ^^ .deserializationError
-                try b64Iterator.finish() ^^ .jsonError
-                self.state.copyRelevantState(from: b64Iterator.iterator.state)
-                return result
+                switch try state.reader.parsedStringContentAndTrailingQuote() {
+                case .span(let content):
+                    var iterator = Base64ChunkIterator(text: content.span)
+                    return try visitor.visitBytes(&iterator) ^^ .visitorError
+                case .string(let string, _): // The string contained escapes (JSONEncoder escapes `/`).
+                    let content = string.utf8Span
+                    var iterator = Base64ChunkIterator(text: content.span)
+                    return try visitor.visitBytes(&iterator) ^^ .visitorError
+                }
             case ._openbracket:
                 state.reader.moveReaderIndex(forwardBy: 1) // consume open bracket
                 var iterator = JSONBytesArrayIterator(state: state)
-                let result = try visitor.visitBytes(&iterator) ^^ .deserializationError
+                let result = try visitor.visitBytes(&iterator) ^^ .visitorError
                 try iterator.finish() ^^ .jsonError
                 self.state.copyRelevantState(from: iterator.state)
                 return result
@@ -1581,31 +1368,32 @@ extension JSONParserDeserializer: CommonDeserializer {
     }
     
     @_lifetime(self: copy self)
+    @_lifetime(copy self)
     public mutating func deserializeAny<V: CommonDeserializationVisitor>(_ visitor: V) throws(DeserializationError) -> V.DeserializedValue {
         do throws(_JSONDeserializationError) {
             let byte = try state.reader.consumeWhitespaceAndPeek() ^^ .jsonError
             let result: V.DeserializedValue
             switch byte {
             case ._quote:
-                result = try self.deserializeString(visitor) ^^ .deserializationError
+                result = try self.deserializeString(visitor) ^^ .visitorError
             case ._openbrace:
                 result = try self.deserializeDictionary { dictDeserializer throws(DeserializationError) in
                     try visitor.visit(deserializer: &dictDeserializer)
-                } ^^ .deserializationError
+                } ^^ .visitorError
             case ._openbracket:
                 result = try self.deserializeArray { seqDeserializer throws(DeserializationError) in
                     try visitor.visit(deserializer: &seqDeserializer)
-                } ^^ .deserializationError
+                } ^^ .visitorError
             case UInt8(ascii: "f"), UInt8(ascii: "t"):
                 let bool = try state.reader.readBool() ^^ .jsonError
-                result = try visitor.visit(bool) ^^ .deserializationError
+                result = try visitor.visit(bool) ^^ .visitorError
             case UInt8(ascii: "n"):
                 try state.reader.readNull() ^^ .jsonError
-                result = try visitor.visitNone() ^^ .deserializationError
+                result = try visitor.visitNone() ^^ .visitorError
             case UInt8(ascii: "-"):
-                result = try state.deserializeUnhintedNumberCommon(visitor, isNegative: true) ^^ .deserializationError
+                result = try state.deserializeUnhintedNumberCommon(visitor, isNegative: true) ^^ .visitorError
             case _asciiNumbers:
-                result = try state.deserializeUnhintedNumberCommon(visitor, isNegative: false) ^^ .deserializationError
+                result = try state.deserializeUnhintedNumberCommon(visitor, isNegative: false) ^^ .visitorError
             case ._space, ._return, ._newline, ._tab:
                 fatalError("Expected that all white space is consumed")
             default:

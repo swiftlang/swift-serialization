@@ -166,7 +166,16 @@ extension Array: CommonDeserializable where Element: CommonDeserializable {
     @_alwaysEmitIntoClient
     @inline(__always)
     public static func deserialize(from deserializer: inout some (CommonDeserializer & ~Escapable)) throws(DeserializationError) -> Self {
-        return try deserializer.deserialize(Self.self, capacityHint: 0)
+        try deserializer.deserializeArray { arrayDeserializer throws(DeserializationError) in
+            var result = [Element]()
+            if let hint = arrayDeserializer.capacityHint {
+                result.reserveCapacity(hint)
+            }
+            try arrayDeserializer.deserializeEachElement { elementDeserializer throws(DeserializationError) in
+                result.append(try elementDeserializer.deserialize(Element.self))
+            }
+            return result
+        }
     }
 }
 
@@ -174,7 +183,16 @@ extension Dictionary: CommonDeserializable where Key: StructureKeyRepresentable,
     @_alwaysEmitIntoClient
     @inline(__always)
     public static func deserialize(from deserializer: inout some (CommonDeserializer & ~Escapable)) throws(DeserializationError) -> Self {
-        return try deserializer.deserialize(Self.self, capacityHint: 0)
+        try deserializer.deserializeDictionary { dictDeserializer throws(DeserializationError) in
+            var result = [Key: Value]()
+            var key: Key? = nil
+            try dictDeserializer.deserializeEachKey { keyDeserializer throws(DeserializationError) in
+                key = try keyDeserializer.deserializeString(Key.serializationStringKeyVisitor)
+            } andValue: { valueDeserializer throws(DeserializationError) in
+                result[key!] = try valueDeserializer.deserialize(Value.self)
+            }
+            return result
+        }
     }
 }
 
