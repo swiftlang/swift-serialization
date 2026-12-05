@@ -1,0 +1,190 @@
+//===----------------------------------------------------------------------===//
+//
+// This source file is part of the Swift.org open source project
+//
+// Copyright (c) 2026 Apple Inc. and the Swift project authors
+// Licensed under Apache License v2.0 with Runtime Library Exception
+//
+// See https://swift.org/LICENSE.txt for license information
+// See https://swift.org/CONTRIBUTORS.txt for the list of Swift project authors
+//
+//===----------------------------------------------------------------------===//
+
+import Serialization
+
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Bionic)
+import Bionic
+#elseif canImport(Glibc)
+import Glibc
+#elseif canImport(Musl)
+import Musl
+#elseif canImport(ucrt)
+import ucrt
+#elseif canImport(WASILibc)
+import WASILibc
+#endif
+
+public struct JSONDeserializer {
+    @usableFromInline
+    internal var options: Options
+    
+    public struct Options {
+        /// The strategy to use for non-JSON-conforming floating-point values (IEEE 754 infinity and NaN).
+        public enum NonConformingFloatDeserializationStrategy : Sendable {
+            /// Throw upon encountering non-conforming values. This is the default strategy.
+            case `throw`
+            
+            /// Deserialize the values using the given representation strings.
+            case convertFromString(positiveInfinity: String, negativeInfinity: String, nan: String)
+        }
+        
+        var assumesTopLevelDictionary = false // TODO: Unimplemented
+        internal var nonConformingFloatDeserializationStrategy: NonConformingFloatDeserializationStrategy
+        
+        public init(assumesTopLevelDictionary: Bool = false,
+                    nonConformingFloatDeserializationStrategy: NonConformingFloatDeserializationStrategy = .throw) {
+            self.assumesTopLevelDictionary = assumesTopLevelDictionary
+            self.nonConformingFloatDeserializationStrategy = nonConformingFloatDeserializationStrategy
+        }
+    }
+    
+    public init(options: Options = .init()) {
+        self.options = options
+    }
+    
+    // TODO: RawSpan-taking functions need to detect Unicode serialization (including BOM) and convert to UTF-8, if necessary.
+    @usableFromInline
+    internal func _deserialize<T: JSONDeserializable & ~Copyable>(_ type: T.Type, from bytes: RawSpan, closure: (inout JSONParserDeserializer) throws(DeserializationError) -> T) throws(DeserializationError) -> T {
+        var node = JSONParserDeserializer.StructurePathNode.root
+        return try withUnsafeMutablePointer(to: &node) { ptr throws(DeserializationError) in
+            let localOptions = self.options
+            let parserState = JSONParserDeserializer.ParserState(unvalidatedUTF8Span: bytes, options: localOptions&, topStructurePathNode: ptr)
+            var inner = JSONParserDeserializer(state: parserState)
+            let result = try closure(&inner)
+            try inner._finishDeserialize()
+            return result
+        }
+    }
+    
+    @inlinable
+    public func deserialize<T: JSONDeserializable & ~Copyable>(_ type: T.Type, from bytes: RawSpan) throws(DeserializationError) -> T {
+        try _deserialize(type, from: bytes) { inner throws(DeserializationError) in
+            try inner.deserialize(type)
+        }
+    }
+
+    @usableFromInline
+    internal func _deserialize<T: CommonDeserializable>(_ type: T.Type, from bytes: RawSpan, closure: (inout JSONParserDeserializer) throws(DeserializationError) -> T) throws(DeserializationError) -> T {
+        var node = JSONParserDeserializer.StructurePathNode.root
+        return try withUnsafeMutablePointer(to: &node) { ptr throws(DeserializationError) in
+            let localOptions = self.options
+            let parserState = JSONParserDeserializer.ParserState(unvalidatedUTF8Span: bytes, options: localOptions&, topStructurePathNode: ptr)
+            var inner = JSONParserDeserializer(state: parserState)
+            let result = try closure(&inner)
+            try inner._finishDeserialize()
+            return result
+        }
+    }
+
+    @_disfavoredOverload
+    @inlinable
+    public func deserialize<T: CommonDeserializable>(_ type: T.Type, from bytes: RawSpan) throws(DeserializationError) -> T {
+        try _deserialize(type, from: bytes) { parserDeserializer throws(DeserializationError) in
+            try parserDeserializer.deserialize(type)
+        }
+    }
+    
+    @usableFromInline
+    internal func _deserialize<T: JSONDeserializable & ~Copyable>(_ type: T.Type, from utf8: UTF8Span, closure: (inout JSONParserDeserializer) throws(DeserializationError) -> T) throws(DeserializationError) -> T {
+        var node = JSONParserDeserializer.StructurePathNode.root
+        return try withUnsafeMutablePointer(to: &node) { ptr throws(DeserializationError) in
+            let localOptions = self.options
+            let parserState = JSONParserDeserializer.ParserState(utf8: utf8, options: localOptions&, topStructurePathNode: ptr)
+            var inner = JSONParserDeserializer(state: parserState)
+            let result = try closure(&inner)
+            try inner._finishDeserialize()
+            return result
+        }
+    }
+    
+    @inlinable
+    public func deserialize<T: JSONDeserializable & ~Copyable>(_ type: T.Type, from utf8: UTF8Span) throws(DeserializationError) -> T {
+        try _deserialize(type, from: utf8) { inner throws(DeserializationError) in
+            try inner.deserialize(type)
+        }
+    }
+
+    @usableFromInline
+    internal func _deserialize<T: CommonDeserializable>(_ type: T.Type, from utf8: UTF8Span, closure: (inout JSONParserDeserializer) throws(DeserializationError) -> T) throws(DeserializationError) -> T {
+        var node = JSONParserDeserializer.StructurePathNode.root
+        return try withUnsafeMutablePointer(to: &node) { ptr throws(DeserializationError) in
+            let localOptions = self.options
+            let parserState = JSONParserDeserializer.ParserState(utf8: utf8, options: localOptions&, topStructurePathNode: ptr)
+            var inner = JSONParserDeserializer(state: parserState)
+            let result = try closure(&inner)
+            try inner._finishDeserialize()
+            return result
+        }
+    }
+
+    @_disfavoredOverload
+    @inlinable
+    public func deserialize<T: CommonDeserializable>(_ type: T.Type, from utf8: UTF8Span) throws(DeserializationError) -> T {
+        try _deserialize(type, from: utf8) { parserDeserializer throws(DeserializationError) in
+            try parserDeserializer.deserialize(type)
+        }
+    }
+}
+
+@usableFromInline
+protocol PrevalidatedJSONNumberBufferConvertible {
+    init?(prevalidatedBuffer buffer: borrowing RawSpan)
+}
+
+extension Double : PrevalidatedJSONNumberBufferConvertible {
+    @usableFromInline
+    init?(prevalidatedBuffer buffer: borrowing RawSpan) {
+        let deserializedValue = buffer.withUnsafeBytes { buff -> Double? in
+            // TODO: Trying to diagnose why floating point parsing is failing w
+//            if let str = String._tryFromUTF8(buff.bindMemory(to: UInt8.self)) {
+//                print("Parsing: \(str) from baseAddress \(buff.baseAddress!)")
+//            }
+            
+            var endPtr: UnsafeMutablePointer<CChar>? = nil
+            // TODO: strtoX_l everywhere.
+            let deserializedValue = strtod(buff.baseAddress!, &endPtr)
+            if let endPtr {
+                if buff.baseAddress!.advanced(by: buff.count) == endPtr {
+                    return deserializedValue
+                }
+//                else {
+//                    print("Got value: \(deserializedValue) but failing prevalidatedBuffer because of bad pointer. Expected \(buff.baseAddress!.advanced(by: buff.count)) vs \(endPtr)")
+//                }
+                return nil
+            } else {
+                return nil
+            }
+        }
+        guard let deserializedValue else { return nil }
+        self = deserializedValue
+    }
+}
+
+extension Float : PrevalidatedJSONNumberBufferConvertible {
+    @usableFromInline
+    init?(prevalidatedBuffer buffer: RawSpan) {
+        let deserializedValue = buffer.withUnsafeBytes { buff -> Float? in
+            var endPtr: UnsafeMutablePointer<CChar>? = nil
+            let deserializedValue = strtof(buff.baseAddress!, &endPtr)
+            if let endPtr, buff.baseAddress!.advanced(by: buff.count) == endPtr {
+                return deserializedValue
+            } else {
+                return nil
+            }
+        }
+        guard let deserializedValue else { return nil }
+        self = deserializedValue
+    }
+}

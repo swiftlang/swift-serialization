@@ -12,7 +12,7 @@ A clear and concise description of what the bug is.
 
 **To Reproduce**
 Steps to reproduce the behavior:
-1. What type is being encoded or decoded, and with which format (e.g. JSON)?
+1. What type is being serialized or deserialized, and with which format (e.g. JSON)?
 2. What input or value is used?
 3. What options or strategies are configured?
 

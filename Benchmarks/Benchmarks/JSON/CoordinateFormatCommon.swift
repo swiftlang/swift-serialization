@@ -11,91 +11,91 @@
 //===----------------------------------------------------------------------===//
 
 
-import NewCodable
+import Serialization
 
 // MARK: - CoordinateFormat
 
-extension CoordinateFormat: CommonDecodable {
-    static func decode<D: CommonDecoder & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> CoordinateFormat {
-        try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
+extension CoordinateFormat: CommonDeserializable {
+    static func deserialize<D: CommonDeserializer & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> CoordinateFormat {
+        try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
             var features: [CoordinateFeature]?
             
             var field: Field = .unknown
-            try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                field = try keyDecoder.decode(Field.self)
-            } andValue: { valueDecoder throws(CodingError.Decoding) in
+            try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                field = try keyDeserializer.deserialize(Field.self)
+            } andValue: { valueDeserializer throws(DeserializationError) in
                 switch field {
-                case .features: features = try valueDecoder.decode([CoordinateFeature].self)
+                case .features: features = try valueDeserializer.deserialize([CoordinateFeature].self)
                 default: break
                 }
             }
             guard let features else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return .init(features: features)
         }
     }
 }
 
-extension CoordinateFormat: CommonEncodable {
-    func encode(to encoder: inout some CommonEncoder & ~Copyable & ~Escapable) throws(CodingError.Encoding) {
-        try encoder.encodeStructFields(count: 1) { structEncoder throws(CodingError.Encoding) in
-            try structEncoder.encode(field: Field.features, value: features)
+extension CoordinateFormat: CommonSerializable {
+    func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
+        try serializer.serializeStructFields(count: 1) { structSerializer throws(SerializationError) in
+            try structSerializer.serialize(field: Field.features, value: features)
         }
     }
 }
 
-extension CoordinateFormat.Field: EncodingField {
+extension CoordinateFormat.Field: SerializationField {
 }
 
 // MARK: - CoordinateFeature
 
-extension CoordinateFormat.CoordinateFeature: CommonDecodable {
-    static func decode<D: CommonDecoder & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-        try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
+extension CoordinateFormat.CoordinateFeature: CommonDeserializable {
+    static func deserialize<D: CommonDeserializer & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
             var geometry: CoordinateFormat.CoordinateGeometry?
             
             var field: Field = .unknown
-            try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                field = try keyDecoder.decode(Field.self)
-            } andValue: { valueDecoder throws(CodingError.Decoding) in
+            try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                field = try keyDeserializer.deserialize(Field.self)
+            } andValue: { valueDeserializer throws(DeserializationError) in
                 switch field {
-                case .geometry: geometry = try valueDecoder.decode(CoordinateFormat.CoordinateGeometry.self)
+                case .geometry: geometry = try valueDeserializer.deserialize(CoordinateFormat.CoordinateGeometry.self)
                 default: break
                 }
             }
             guard let geometry else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return .init(geometry: geometry)
         }
     }
 }
 
-extension CoordinateFormat.CoordinateFeature: CommonEncodable {
-    func encode(to encoder: inout some CommonEncoder & ~Copyable & ~Escapable) throws(CodingError.Encoding) {
-        try encoder.encodeStructFields(count: 1) { structEncoder throws(CodingError.Encoding) in
-            try structEncoder.encode(field: Field.geometry, value: geometry)
+extension CoordinateFormat.CoordinateFeature: CommonSerializable {
+    func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
+        try serializer.serializeStructFields(count: 1) { structSerializer throws(SerializationError) in
+            try structSerializer.serialize(field: Field.geometry, value: geometry)
         }
     }
 }
 
-extension CoordinateFormat.CoordinateFeature.Field: EncodingField {
+extension CoordinateFormat.CoordinateFeature.Field: SerializationField {
 }
 
 // MARK: - CoordinateGeometry
 
-extension CoordinateFormat.CoordinateGeometry: CommonDecodable {
-    static func decode<D: CommonDecoder & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-        try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
+extension CoordinateFormat.CoordinateGeometry: CommonDeserializable {
+    static func deserialize<D: CommonDeserializer & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
             var coordinates: CoordinateFormat.CoordinateDescription?
             
             var field: Field = .unknown
-            try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                field = try keyDecoder.decode(Field.self)
-            } andValue: { valueDecoder throws(CodingError.Decoding) in
+            try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                field = try keyDeserializer.deserialize(Field.self)
+            } andValue: { valueDeserializer throws(DeserializationError) in
                 switch field {
-                case .coordinates: coordinates = try valueDecoder.decode(CoordinateFormat.CoordinateDescription.self)
+                case .coordinates: coordinates = try valueDeserializer.deserialize(CoordinateFormat.CoordinateDescription.self)
                 default: break
                 }
             }
@@ -107,60 +107,60 @@ extension CoordinateFormat.CoordinateGeometry: CommonDecodable {
     }
 }
 
-extension CoordinateFormat.CoordinateGeometry: CommonEncodable {
-    func encode(to encoder: inout some CommonEncoder & ~Copyable & ~Escapable) throws(CodingError.Encoding) {
-        try encoder.encodeStructFields(count: 1) { structEncoder throws(CodingError.Encoding) in
-            try structEncoder.encode(field: Field.coordinates, value: coordinates)
+extension CoordinateFormat.CoordinateGeometry: CommonSerializable {
+    func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
+        try serializer.serializeStructFields(count: 1) { structSerializer throws(SerializationError) in
+            try structSerializer.serialize(field: Field.coordinates, value: coordinates)
         }
     }
 }
 
-extension CoordinateFormat.CoordinateGeometry.Field: EncodingField {
+extension CoordinateFormat.CoordinateGeometry.Field: SerializationField {
 }
 
 // MARK: - CoordinateDescription
 
-extension CoordinateFormat.CoordinateDescription: CommonDecodable {
-    static func decode<D: CommonDecoder & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-        let coordinateLists = try decoder.decode([[Coordinate]].self)
+extension CoordinateFormat.CoordinateDescription: CommonDeserializable {
+    static func deserialize<D: CommonDeserializer & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        let coordinateLists = try deserializer.deserialize([[Coordinate]].self)
         return .init(coordinateLists: coordinateLists)
     }
 }
 
-extension CoordinateFormat.CoordinateDescription: CommonEncodable {
-    func encode(to encoder: inout some CommonEncoder & ~Copyable & ~Escapable) throws(CodingError.Encoding) {
-        try coordinateLists.encode(to: &encoder)
+extension CoordinateFormat.CoordinateDescription: CommonSerializable {
+    func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
+        try coordinateLists.serialize(to: &serializer)
     }
 }
 
 // MARK: - Coordinate
 
-extension CoordinateFormat.CoordinateDescription.Coordinate: CommonDecodable {
-    static func decode<D: CommonDecoder & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
+extension CoordinateFormat.CoordinateDescription.Coordinate: CommonDeserializable {
+    static func deserialize<D: CommonDeserializer & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
         var lat: Double?
         var long: Double?
         
-        try decoder.decodeArray { arrayDecoder throws(CodingError.Decoding) in
-            lat = try arrayDecoder.decodeNext { valueDecoder throws(CodingError.Decoding) in
-                try valueDecoder.decode(Double.self)
+        try deserializer.deserializeArray { arrayDeserializer throws(DeserializationError) in
+            lat = try arrayDeserializer.deserializeNext { valueDeserializer throws(DeserializationError) in
+                try valueDeserializer.deserialize(Double.self)
             }
-            long = try arrayDecoder.decodeNext { valueDecoder throws(CodingError.Decoding) in
-                try valueDecoder.decode(Double.self)
+            long = try arrayDeserializer.deserializeNext { valueDeserializer throws(DeserializationError) in
+                try valueDeserializer.deserialize(Double.self)
             }
         }
         
         guard let lat, let long else {
-            throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+            throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
         }
         return .init(lat: lat, long: long)
     }
 }
 
-extension CoordinateFormat.CoordinateDescription.Coordinate: CommonEncodable {
-    func encode(to encoder: inout some CommonEncoder & ~Copyable & ~Escapable) throws(CodingError.Encoding) {
-        try encoder.encodeArray(elementCount: 2) { arrayEncoder throws(CodingError.Encoding) in
-            try arrayEncoder.encode(lat)
-            try arrayEncoder.encode(long)
+extension CoordinateFormat.CoordinateDescription.Coordinate: CommonSerializable {
+    func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
+        try serializer.serializeArray(elementCount: 2) { arraySerializer throws(SerializationError) in
+            try arraySerializer.serialize(lat)
+            try arraySerializer.serialize(long)
         }
     }
 }

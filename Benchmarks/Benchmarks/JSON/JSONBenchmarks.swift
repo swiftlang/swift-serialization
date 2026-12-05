@@ -12,70 +12,71 @@
 
 import Benchmark
 import Foundation
-import NewCodable
+import Serialization
+import SerializationJSON
 
 // Each benchmark has a variant per implementation:
-//   old    - Foundation's JSONEncoder/JSONDecoder with Codable (the baseline)
-//   new    - NewJSONEncoder/NewJSONDecoder via JSONEncodable/JSONDecodable
-//   common - NewJSONEncoder/NewJSONDecoder via CommonEncodable/CommonDecodable
+//   codable - Foundation's JSONEncoder/JSONDecoder with Codable (the baseline)
+//   json    - JSONSerializer/JSONDeserializer via JSONSerializable/JSONDeserializable
+//   common  - JSONSerializer/JSONDeserializer via CommonSerializable/CommonDeserializable
 //
 // To compare against the old numbers, use `swift package benchmark baseline compare`.
 
-private func registerDecode<T: Codable & JSONDecodable & CommonDecodable>(
+private func registerDeserialize<T: Codable & JSONDeserializable & CommonDeserializable>(
     _ name: String, _ type: T.Type, data: Data
 ) {
-    Benchmark("\(name)-decode-old", configuration: .standard) { benchmark in
-        let decoder = JSONDecoder()
+    Benchmark("\(name)-deserialize-codable", configuration: .standard) { benchmark in
+        let deserializer = JSONDecoder()
         for _ in benchmark.scaledIterations {
-            blackHole(try! decoder.decode(T.self, from: data))
+            blackHole(try! deserializer.decode(T.self, from: data))
         }
     }
-    Benchmark("\(name)-decode-new", configuration: .standard) { benchmark in
-        let decoder = NewJSONDecoder()
+    Benchmark("\(name)-deserialize-json", configuration: .standard) { benchmark in
+        let deserializer = JSONDeserializer()
         for _ in benchmark.scaledIterations {
-            blackHole(try! (decoder as any JSONTopLevelDecoder).decode(T.self, from: data))
+            blackHole(try! (deserializer as any JSONTopLevelDeserializer).deserialize(T.self, from: data))
         }
     }
-    Benchmark("\(name)-decode-common-new", configuration: .standard) { benchmark in
-        let decoder = NewJSONDecoder()
+    Benchmark("\(name)-deserialize-common", configuration: .standard) { benchmark in
+        let deserializer = JSONDeserializer()
         for _ in benchmark.scaledIterations {
-            blackHole(try! (decoder as any CommonTopLevelDecoder).decode(T.self, from: data))
+            blackHole(try! (deserializer as any CommonTopLevelDeserializer).deserialize(T.self, from: data))
         }
     }
 }
 
-private func registerEncode<T: Codable & JSONDecodable & JSONEncodable & CommonEncodable>(
+private func registerSerialize<T: Codable & JSONDeserializable & JSONSerializable & CommonSerializable>(
     _ name: String, _ type: T.Type, data: Data
 ) {
     let value = try! JSONDecoder().decode(T.self, from: data)
 
-    Benchmark("\(name)-encode-old", configuration: .standard) { benchmark in
-        let encoder = JSONEncoder()
+    Benchmark("\(name)-serialize-codable", configuration: .standard) { benchmark in
+        let serializer = JSONEncoder()
         for _ in benchmark.scaledIterations {
-            blackHole(try! encoder.encode(value))
+            blackHole(try! serializer.encode(value))
         }
     }
-    Benchmark("\(name)-encode-new", configuration: .standard) { benchmark in
-        let encoder = NewJSONEncoder()
+    Benchmark("\(name)-serialize-json", configuration: .standard) { benchmark in
+        let serializer = JSONSerializer()
         for _ in benchmark.scaledIterations {
-            blackHole(try! (encoder as any JSONTopLevelEncoder).encode(value))
+            blackHole(try! (serializer as any JSONTopLevelSerializer).serialize(value))
         }
     }
-    Benchmark("\(name)-encode-common-new", configuration: .standard) { benchmark in
-        let encoder = NewJSONEncoder()
+    Benchmark("\(name)-serialize-common", configuration: .standard) { benchmark in
+        let serializer = JSONSerializer()
         for _ in benchmark.scaledIterations {
-            blackHole(try! (encoder as any CommonTopLevelEncoder).encode(value))
+            blackHole(try! (serializer as any CommonTopLevelSerializer).serialize(value))
         }
     }
 }
 
 let benchmarks = {
-    registerDecode("twitter", Twitter.self, data: twitterData)
-    registerEncode("twitter", Twitter.self, data: twitterData)
-    registerDecode("canada", CoordinateFormat.self, data: canadaData)
-    registerEncode("canada", CoordinateFormat.self, data: canadaData)
-    registerDecode("catalog", Catalog.self, data: catalogData)
-    registerEncode("catalog", Catalog.self, data: catalogData)
+    registerDeserialize("twitter", Twitter.self, data: twitterData)
+    registerSerialize("twitter", Twitter.self, data: twitterData)
+    registerDeserialize("canada", CoordinateFormat.self, data: canadaData)
+    registerSerialize("canada", CoordinateFormat.self, data: canadaData)
+    registerDeserialize("catalog", Catalog.self, data: catalogData)
+    registerSerialize("catalog", Catalog.self, data: catalogData)
 
     registerMatrixBenchmarks()
 }

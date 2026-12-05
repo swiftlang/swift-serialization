@@ -1,0 +1,619 @@
+//===----------------------------------------------------------------------===//
+//
+// This source file is part of the Swift.org open source project
+//
+// Copyright (c) 2026 Apple Inc. and the Swift project authors
+// Licensed under Apache License v2.0 with Runtime Library Exception
+//
+// See https://swift.org/LICENSE.txt for license information
+// See https://swift.org/CONTRIBUTORS.txt for the list of Swift project authors
+//
+//===----------------------------------------------------------------------===//
+
+import Serialization
+
+// MARK: - JSON Deserialization Context Design
+
+/// Types that can be deserialized from JSON.
+public protocol JSONDeserializable: ~Copyable {
+    static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self
+}
+
+/// Types that can be deserialized from JSON with a context.
+public protocol JSONDeserializableWithContext: ~Copyable {
+    associatedtype JSONDeserializationContext: ~Copyable & ~Escapable
+    @_lifetime(deserializer: copy deserializer)
+    static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D, context: inout JSONDeserializationContext) throws(DeserializationError) -> Self
+}
+
+// Convenience for Copyable contexts - allows static member syntax
+extension JSONDeserializableWithContext where Self: ~Copyable, JSONDeserializationContext: Copyable {
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    @_lifetime(deserializer: copy deserializer)
+    public static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D, context: JSONDeserializationContext) throws(DeserializationError) -> Self {
+        var mutableContext = context
+        return try Self.deserialize(from: &deserializer, context: &mutableContext)
+    }
+}
+
+// TODO: Generalize for non-JSON?
+public protocol JSONFieldDeserializer: CommonFieldDeserializer & ~Escapable {
+    @inlinable
+    func deserialize<T: DeserializationField>(_: T.Type) throws(DeserializationError) -> T
+    
+    @inlinable
+    func matches(_ field: some DeserializationField) -> Bool
+    
+    @_alwaysEmitIntoClient
+    func matches(_ key: StaticString) -> Bool
+}
+
+public protocol JSONDictionaryDeserializer: CommonStructDeserializer, CommonDictionaryDeserializer & ~Escapable where
+    FieldDeserializer: JSONFieldDeserializer & ~Escapable,
+    KeyDeserializer: CommonDeserializer & ~Escapable,
+    ValueDeserializer: JSONDeserializerProtocol & ~Escapable
+{
+    @_lifetime(self: copy self)
+    mutating func deserializeExpectedOrderField(required: Bool, matchingClosure: (UTF8Span) -> Bool, optimizedSafeStringKey: JSONSafeStringKey?, andValue valueDeserializerClosure: (inout ValueDeserializer) throws(DeserializationError) -> Void) throws(DeserializationError) -> Bool
+    
+    @_lifetime(self: copy self)
+    mutating func deserializeEachField(_ fieldDeserializerClosure: (inout FieldDeserializer) throws(DeserializationError) -> Void, andValue valueDeserializerClosure: (inout ValueDeserializer) throws(DeserializationError) -> Void) throws(DeserializationError)
+        
+    @_lifetime(self: copy self)
+    mutating func deserializeEachKeyAndValue(_ closure: (String, inout ValueDeserializer) throws(DeserializationError) -> Bool) throws(DeserializationError)
+
+    @_lifetime(self: copy self)
+    mutating func deserializeKeyAndValue(_ closure: (String, inout ValueDeserializer) throws(DeserializationError) -> Void) throws(DeserializationError) -> Bool
+
+    @_lifetime(self: copy self)
+    mutating func withWrappingDeserializer<T>(_ closure: (inout ValueDeserializer) throws(DeserializationError) -> T) throws(DeserializationError) -> T
+    
+    func prepareIntermediateValueStorage() -> JSONIntermediateKeyValueStorage
+    
+    var sizeHint: Int? { get }
+    
+    var structurePath: StructurePath { get }
+}
+
+public extension JSONDictionaryDeserializer where Self: ~Escapable {
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    @_lifetime(self: copy self)
+    mutating func deserializeExpectedOrderField<Field: DeserializationField>(_ field: Field, inOrder: inout Bool, required: Bool = true, andValue valueDeserializerClosure: (inout ValueDeserializer) throws(DeserializationError) -> Void) throws(DeserializationError) {
+        guard inOrder else { return }
+        inOrder = try self.deserializeExpectedOrderField(required: required, matchingClosure: { span in field.matches(span) }, optimizedSafeStringKey: nil, andValue: valueDeserializerClosure)
+    }
+    
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    @_lifetime(self: copy self)
+    mutating func deserializeExpectedOrderField<Field: JSONOptimizedDeserializationField>(_ field: Field, inOrder: inout Bool, required: Bool = true, andValue valueDeserializerClosure: (inout ValueDeserializer) throws(DeserializationError) -> Void) throws(DeserializationError) {
+        guard inOrder else { return }
+        inOrder = try self.deserializeExpectedOrderField(required: required, matchingClosure: { _ in false }, optimizedSafeStringKey: field.safeStringKey, andValue: valueDeserializerClosure)
+    }
+
+    @_lifetime(self: copy self)
+    mutating func deserializeEachKeyAndValue(_ closure: (String, inout ValueDeserializer) throws(DeserializationError) -> Void) throws(DeserializationError) {
+        try self.deserializeEachKeyAndValue { key, valueDeserializer throws(DeserializationError) in
+            try closure(key, &valueDeserializer)
+            return false
+        }
+    }
+}
+
+extension JSONDictionaryDeserializer where Self: ~Escapable {
+    public var sizeHint: Int? { nil }
+}
+
+public protocol JSONArrayDeserializer: CommonArrayDeserializer & ~Escapable where ElementDeserializer: JSONDeserializerProtocol & ~Escapable {    
+    @_lifetime(self: copy self)
+    mutating func deserializeNext<T: ~Copyable>(_ closure: (inout ElementDeserializer) throws(DeserializationError) -> T) throws(DeserializationError) -> T?
+    
+    @_lifetime(self: copy self)
+    mutating func deserializeEachElement(_ closure: (inout ElementDeserializer) throws(DeserializationError) -> Void) throws(DeserializationError)
+    
+    var sizeHint: Int? { get }
+    
+    var structurePath: StructurePath { get }
+}
+
+extension JSONArrayDeserializer where Self: ~Escapable {
+    @_alwaysEmitIntoClient
+    @inline(__always)
+    @_lifetime(self: copy self)
+    public mutating func deserializeNext<T: JSONDeserializable & ~Copyable>(_ t: T.Type) throws(DeserializationError) -> T? {
+        try self.deserializeNext { elementDeserializer throws(DeserializationError) in
+            try elementDeserializer.deserialize(t)
+        }
+    }
+    
+    @_alwaysEmitIntoClient
+    @inline(__always)
+    @_lifetime(self: copy self)
+    public mutating func deserializeRequiredNext<T: ~Copyable>(_ closure: (inout ElementDeserializer) throws(DeserializationError) -> T) throws(DeserializationError) -> T {
+        guard let result = try self.deserializeNext(closure) else {
+            throw DeserializationError.valueNotFound(expectedType: T.self, at: self.structurePath)
+        }
+        return result
+    }
+    
+    @_alwaysEmitIntoClient
+    @inline(__always)
+    @_lifetime(self: copy self)
+    public mutating func deserializeRequiredNext<T: JSONDeserializable & ~Copyable>(_ t: T.Type) throws(DeserializationError) -> T {
+        return try deserializeRequiredNext { elementDeserializer throws(DeserializationError) in
+            try elementDeserializer.deserialize(t)
+        }
+    }
+
+    public var sizeHint: Int? { nil }
+}
+
+public protocol JSONDeserializerProtocol: CommonDeserializer & ~Escapable where
+    StructDeserializer: JSONDictionaryDeserializer & ~Escapable,
+    ArrayDeserializer: JSONArrayDeserializer & ~Escapable,
+    FieldDeserializer: JSONFieldDeserializer & ~Escapable
+{    
+    // MARK: - Structural Deserialization
+    
+    @_lifetime(self: copy self)
+    mutating func deserializeStruct<T: ~Copyable>(_ closure: (inout StructDeserializer) throws(DeserializationError) -> T) throws(DeserializationError) -> T
+    
+    @_lifetime(self: copy self)
+    mutating func deserializeArray<T: ~Copyable>(_ closure: (inout ArrayDeserializer) throws(DeserializationError) -> T) throws(DeserializationError) -> T
+    
+    // MARK: - Enum Deserialization
+
+    /// Deserializes an enum case from `{"caseName":{...}}` format using a two-phase callback pattern.
+    ///
+    /// The first closure deserializes the case field/name. The second closure deserializes the
+    /// associated values.
+    @_lifetime(self: copy self)
+    mutating func deserializeEnumCase<T: ~Copyable>(
+        _ caseDeserializer: (inout FieldDeserializer) throws(DeserializationError) -> Void,
+        associatedValues valueDeserializer: (inout StructDeserializer) throws(DeserializationError) -> T
+    ) throws(DeserializationError) -> T
+    
+    @_lifetime(self: copy self)
+    mutating func deserialize<Key: StructureKeyRepresentable, Value: JSONDeserializable>(_: [Key:Value].Type, sizeHint: Int) throws(DeserializationError) -> [Key:Value]
+    
+    @_lifetime(self: copy self)
+    mutating func deserialize<Element: JSONDeserializable>(_: [Element].Type, sizeHint: Int) throws(DeserializationError) -> [Element]
+    
+    @_lifetime(self: copy self)
+    mutating func deserialize<Element: JSONDeserializableWithContext>(_: [Element].Type, context: inout Element.JSONDeserializationContext, sizeHint: Int) throws(DeserializationError) -> [Element]
+    
+    @_lifetime(self: copy self)
+    mutating func deserialize(_: Bool.Type) throws(DeserializationError) -> Bool
+    
+    @_lifetime(self: copy self)
+    mutating func deserialize(_ hint: Int.Type) throws(DeserializationError) -> Int
+    
+    @_lifetime(self: copy self)
+    mutating func deserialize(_ hint: Int8.Type) throws(DeserializationError) -> Int8
+    
+    @_lifetime(self: copy self)
+    mutating func deserialize(_ hint: Int16.Type) throws(DeserializationError) -> Int16
+    
+    @_lifetime(self: copy self)
+    mutating func deserialize(_ hint: Int32.Type) throws(DeserializationError) -> Int32
+    
+    @_lifetime(self: copy self)
+    mutating func deserialize(_ hint: Int64.Type) throws(DeserializationError) -> Int64
+    
+    @_lifetime(self: copy self)
+    mutating func deserialize(_ hint: Int128.Type) throws(DeserializationError) -> Int128
+    
+    @_lifetime(self: copy self)
+    mutating func deserialize(_ hint: UInt.Type) throws(DeserializationError) -> UInt
+    
+    @_lifetime(self: copy self)
+    mutating func deserialize(_ hint: UInt8.Type) throws(DeserializationError) -> UInt8
+    
+    @_lifetime(self: copy self)
+    mutating func deserialize(_ hint: UInt16.Type) throws(DeserializationError) -> UInt16
+    
+    @_lifetime(self: copy self)
+    mutating func deserialize(_ hint: UInt32.Type) throws(DeserializationError) -> UInt32
+    
+    @_lifetime(self: copy self)
+    mutating func deserialize(_ hint: UInt64.Type) throws(DeserializationError) -> UInt64
+    
+    @_lifetime(self: copy self)
+    mutating func deserialize(_ hint: UInt128.Type) throws(DeserializationError) -> UInt128
+    
+    @_lifetime(self: copy self)
+    mutating func deserialize(_ hint: Float.Type) throws(DeserializationError) -> Float
+    
+    @_lifetime(self: copy self)
+    mutating func deserialize(_ hint: Double.Type) throws(DeserializationError) -> Double
+    
+    @_lifetime(self: copy self)
+    mutating func deserialize(_: String.Type) throws(DeserializationError) -> String
+    
+    @_lifetime(self: copy self)
+    mutating func deserializeString<V: DeserializationStringVisitor & ~Copyable & ~Escapable>(_ visitor: borrowing V) throws(DeserializationError) -> V.DeserializedValue
+    
+    @_lifetime(self: copy self)
+    mutating func deserializeBytes<V: DeserializationBytesVisitor>(visitor: V) throws(DeserializationError) -> V.DeserializedValue
+    
+    @_lifetime(self: copy self)
+    mutating func deserializeNumber() throws(DeserializationError) -> JSONPrimitive.Number
+    
+    @_lifetime(self: copy self)
+    mutating func deserializeNil() throws(DeserializationError) -> Bool
+    
+    @_lifetime(self: copy self)
+    mutating func deserializeOptional(_ closure: (inout Self) throws(DeserializationError) -> Void) throws(DeserializationError)
+    
+    @_lifetime(self: copy self)
+    mutating func deserializeAny<V: JSONDeserializationVisitor & ~Copyable & ~Escapable>(_ visitor: borrowing V) throws(DeserializationError) -> V.DeserializedValue
+    
+    @_lifetime(self: copy self)
+    mutating func deserializeJSONPrimitive() throws(DeserializationError) -> JSONPrimitive
+    
+    // TODO: Reconsider whether this is necessary. For this to work, both the `JSONDeserializable & CommonDeserializable` and `CommonDeserializable` overloads need to be in the SAME place (as requirements, and on the concrete type). It doesn't work if the former is in an extension on just `JSONDeserializerProtocol` alone.
+    @_lifetime(self: copy self)
+    mutating func deserialize<T: JSONDeserializable & ~Copyable>(_ type: T.Type) throws(DeserializationError) -> T
+    
+    @_lifetime(self: copy self)
+    mutating func deserialize<T: JSONDeserializable & CommonDeserializable & ~Copyable>(_ type: T.Type) throws(DeserializationError) -> T
+    
+    @_lifetime(self: copy self)
+    mutating func deserialize<T: CommonDeserializable & ~Copyable>(_ t: T.Type) throws(DeserializationError) -> T
+    
+#if !hasFeature(Embedded)
+    @_disfavoredOverload
+    @_lifetime(self: copy self)
+    mutating func deserialize<T: Decodable>(_ t: T.Type) throws(DeserializationError) -> T
+#endif
+    
+    var structurePath: StructurePath { get }
+}
+
+// MARK: - Convenience Extensions
+
+extension JSONDeserializerProtocol where Self: ~Escapable {
+    /// Convenience: deserialize a value using the provided context.
+    @_lifetime(self: copy self)
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    public mutating func deserialize<T: JSONDeserializableWithContext & ~Copyable>(with context: inout T.JSONDeserializationContext) throws(DeserializationError) -> T {
+        try T.deserialize(from: &self, context: &context)
+    }
+    
+    /// Convenience: deserialize a JSONDeserializable type using its default implementation.
+    @_lifetime(self: copy self)
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    public mutating func deserialize<T: JSONDeserializable & ~Copyable>(_ type: T.Type) throws(DeserializationError) -> T {
+        try T.deserialize(from: &self)
+    }
+    
+    /// Convenience: deserialize a JSONDeserializable type using its default implementation, using return value type inference to determine the deserializable type
+    @_lifetime(self: copy self)
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    public mutating func deserialize<T: JSONDeserializable & ~Copyable>() throws(DeserializationError) -> T {
+        try T.deserialize(from: &self)
+    }
+    
+    /// Convenience: deserialize using an explicit context (inout version for stateful contexts).
+    @_lifetime(self: copy self)
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    public mutating func deserialize<T: JSONDeserializableWithContext & ~Copyable>(_ type: T.Type, context: inout T.JSONDeserializationContext) throws(DeserializationError) -> T {
+        try T.deserialize(from: &self, context: &context)
+    }
+    
+    /// Convenience: deserialize using an explicit context (copyable version for static member syntax).
+    /// This enables clean syntax: `deserializer.deserialize(Date.self, context: .iso8601)`
+    @_lifetime(self: copy self)
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    public mutating func deserialize<T: JSONDeserializableWithContext & ~Copyable>(_ type: T.Type, context: T.JSONDeserializationContext) throws(DeserializationError) -> T where T.JSONDeserializationContext: Copyable {
+        try T.deserialize(from: &self, context: context)
+    }
+}
+
+public protocol JSONDeserializationVisitor: DeserializationBoolVisitor, DeserializationNumberVisitor, DeserializationStringVisitor, ~Copyable, ~Escapable {
+    @_lifetime(deserializer: copy deserializer)
+    func visit(deserializer: inout some JSONDictionaryDeserializer & ~Escapable) throws(DeserializationError) -> DeserializedValue
+    @_lifetime(deserializer: copy deserializer)
+    func visit(deserializer: inout some JSONArrayDeserializer & ~Escapable) throws(DeserializationError) -> DeserializedValue
+
+    // TODO: Should these be in a JSON-specific refinement of DeserializationNumberVisitor?
+    var prefersArbitraryPrecisionNumbers: Bool { get }
+    func visitArbitraryPrecisionNumber(_ span: UTF8Span) throws(DeserializationError) -> DeserializedValue
+    func visitArbitraryPrecisionNumber(_ string: String) throws(DeserializationError) -> DeserializedValue
+
+    func visitNone() throws(DeserializationError) -> DeserializedValue
+}
+
+extension JSONDeserializationVisitor where Self: ~Copyable & ~Escapable {
+    var prefersArbitraryPrecisionNumbers: Bool { false }
+}
+
+// MARK: Primitive type adoptions:
+
+extension Bool: JSONDeserializable {
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    public static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        return try deserializer.deserialize(Self.self)
+    }
+}
+
+extension String: JSONDeserializable {
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    public static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        return try deserializer.deserialize(Self.self)
+    }
+}
+
+extension Int: JSONDeserializable {
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    public static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        return try deserializer.deserialize(Self.self)
+    }
+}
+
+extension Int8: JSONDeserializable {
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    public static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        return try deserializer.deserialize(Self.self)
+    }
+}
+
+extension Int16: JSONDeserializable {
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    public static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        return try deserializer.deserialize(Self.self)
+    }
+}
+
+extension Int32: JSONDeserializable {
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    public static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        return try deserializer.deserialize(Self.self)
+    }
+}
+
+extension Int64: JSONDeserializable {
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    public static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        return try deserializer.deserialize(Self.self)
+    }
+}
+
+extension Int128: JSONDeserializable {
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    public static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        return try deserializer.deserialize(Self.self)
+    }
+}
+
+extension UInt: JSONDeserializable {
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    public static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        return try deserializer.deserialize(Self.self)
+    }
+}
+
+extension UInt8: JSONDeserializable {
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    public static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        return try deserializer.deserialize(Self.self)
+    }
+}
+
+extension UInt16: JSONDeserializable {
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    public static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        return try deserializer.deserialize(Self.self)
+    }
+}
+
+extension UInt32: JSONDeserializable {
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    public static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        return try deserializer.deserialize(Self.self)
+    }
+}
+
+extension UInt64: JSONDeserializable {
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    public static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        return try deserializer.deserialize(Self.self)
+    }
+}
+
+extension UInt128: JSONDeserializable {
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    public static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        return try deserializer.deserialize(Self.self)
+    }
+}
+
+extension Float: JSONDeserializable {
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    public static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        return try deserializer.deserialize(Self.self)
+    }
+}
+
+extension Double: JSONDeserializable {
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    public static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        return try deserializer.deserialize(Self.self)
+    }
+}
+
+extension Optional: JSONDeserializable where Wrapped: JSONDeserializable & ~Copyable {
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    public static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        var result: Exclusive<Wrapped>? = nil
+        try deserializer.deserializeOptional { valueDeserializer throws(DeserializationError) in
+            result = Exclusive(try valueDeserializer.deserialize(Wrapped.self))
+        }
+        return result?.take()
+    }
+}
+
+extension Array: JSONDeserializable where Element: JSONDeserializable {
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    public static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        return try deserializer.deserialize(Self.self, sizeHint: 0)
+    }
+}
+
+extension Dictionary: JSONDeserializable where Key: StructureKeyRepresentable, Value: JSONDeserializable {
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    public static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        return try deserializer.deserialize(Self.self, sizeHint: 0)
+    }
+}
+
+// MARK: RawRepresentable extension
+
+extension RawRepresentable where Self: JSONDeserializable, RawValue: JSONDeserializable {
+    @_alwaysEmitIntoClient
+    @inlinable
+    public static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        let rawValue = try deserializer.deserialize(RawValue.self)
+        guard let result = Self(rawValue: rawValue) else {
+            throw DeserializationError.dataCorrupted(debugDescription: "Invalid raw value \(rawValue) for type \(Self.self)")
+        }
+        return result
+    }
+}
+
+// MARK: stdlib adoptions
+
+extension InlineArray: JSONDeserializable where Element: JSONDeserializable & ~Copyable {
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    public static func deserialize(from deserializer: inout some (JSONDeserializerProtocol & ~Escapable)) throws(DeserializationError) -> InlineArray<count, Element> {
+        try .init(initializingWith: { outputSpan throws(DeserializationError) in
+            try deserializer.deserializeArray { arrayDeserializer throws(DeserializationError) in
+                var total = 0
+                try arrayDeserializer.deserializeEachElement { elementDeserializer throws(DeserializationError) in
+                    total &+= 1
+                    // TODO: Error.
+                    guard total <= Self.count else { throw DeserializationError.dataCorrupted() }
+                    let element = try elementDeserializer.deserialize(Element.self)
+                    outputSpan.append(element)
+                }
+                guard total == Self.count else {
+                    // TODO: Error.
+                    throw DeserializationError.dataCorrupted()
+                }
+            }
+        })
+    }
+}
+
+extension Range: JSONDeserializable where Bound: JSONDeserializable {
+    public static func deserialize(from deserializer: inout some (JSONDeserializerProtocol & ~Escapable)) throws(DeserializationError) -> Range {
+        try deserializer.deserializeArray { arrayDeserializer throws(DeserializationError) in
+            let lowerBound = try arrayDeserializer.deserializeRequiredNext(Bound.self)
+            let upperBound = try arrayDeserializer.deserializeRequiredNext(Bound.self)
+            
+            guard lowerBound <= upperBound else {
+                throw DeserializationError.dataCorrupted(
+                  debugDescription: "Cannot initialize \(Range.self) with a lowerBound (\(lowerBound)) greater than upperBound (\(upperBound))"
+                )
+            }
+            return self.init(uncheckedBounds: (lower: lowerBound, upper: upperBound))
+        }
+    }
+}
+
+extension PartialRangeUpTo: JSONDeserializable where Bound: JSONDeserializable {
+    public static func deserialize(from deserializer: inout some (JSONDeserializerProtocol & ~Escapable)) throws(DeserializationError) -> PartialRangeUpTo {
+        try deserializer.deserializeArray { arrayDeserializer throws(DeserializationError) in
+            let upperBound = try arrayDeserializer.deserializeRequiredNext(Bound.self)
+            return .init(upperBound)
+        }
+    }
+}
+
+// TODO: Etc.
+
+@frozen
+public struct JSONSafeStringKey {
+    public let string: StaticString
+    
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    init(_ string: StaticString) {
+        // TODO: The idea was that this would be constant-folded at compile time for any given string, but it appears to stop working after 9 characters in lenght.
+//        if Self.containsUnescapedQuote(string) {
+//            preconditionFailure("Unsafe JSON key")
+//        }
+        self.string = string
+    }
+    
+//    @inline(__always)
+//    @_alwaysEmitIntoClient
+//    static func containsUnescapedQuote(_ string: StaticString) -> Bool {
+//        let utf8Start = string.utf8Start
+//        let count = string.utf8CodeUnitCount
+//        
+//        var i = 0
+//        while i < count {
+//            let byte = utf8Start[i]
+//            
+//            // Check if we found a quote
+//            if byte == UInt8(ascii: "\"") {
+//                // Count preceding backslashes
+//                var backslashCount = 0
+//                var j = i - 1
+//                while j >= 0 && utf8Start[j] == UInt8(ascii: "\\") {
+//                    backslashCount += 1
+//                    j -= 1
+//                }
+//                
+//                // If even number of backslashes (including 0), the quote is unescaped
+//                if backslashCount % 2 == 0 {
+//                    return true
+//                }
+//            }
+//            
+//            i += 1
+//        }
+//        
+//        return false
+//    }
+}
+
+public protocol JSONOptimizedDeserializationField: StaticStringDeserializationField, ~Escapable where Self.UTF8SpanComparator == DeserializationFieldUTF8SpanRawByteEquivalanceComparator {
+    var safeStringKey: JSONSafeStringKey { get }
+}
+
+public extension JSONOptimizedDeserializationField where Self: ~Escapable {
+    @inline(__always)
+    @_alwaysEmitIntoClient
+    var safeStringKey: JSONSafeStringKey {
+        .init(self.staticString)
+    }
+}

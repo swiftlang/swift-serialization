@@ -17,7 +17,7 @@
 
 #if !hasFeature(Embedded)
 @usableFromInline
-internal enum _CodingKey : CodingKey {
+package enum _CodingKey : CodingKey {
     case string(String)
     case int(Int)
     case index(Int)
@@ -34,7 +34,7 @@ internal enum _CodingKey : CodingKey {
     }
 
     @inline(__always)
-    internal init(index: Int) {
+    package init(index: Int) {
         self = .index(index)
     }
 
@@ -48,7 +48,7 @@ internal enum _CodingKey : CodingKey {
     }
 
     @usableFromInline
-    var stringValue: String {
+    package var stringValue: String {
         switch self {
         case let .string(str): return str
         case let .int(int): return "\(int)"
@@ -58,7 +58,7 @@ internal enum _CodingKey : CodingKey {
     }
 
     @usableFromInline
-    var intValue: Int? {
+    package var intValue: Int? {
         switch self {
         case .string: return nil
         case let .int(int): return int
@@ -78,48 +78,48 @@ internal enum _CodingKey : CodingKey {
 
 extension UInt8 {
 
-    @_alwaysEmitIntoClient @inlinable internal static var _space: UInt8 { UInt8(ascii: " ") }
-    @_alwaysEmitIntoClient @inlinable internal static var _return: UInt8 { UInt8(ascii: "\r") }
-    @_alwaysEmitIntoClient @inlinable internal static var _newline: UInt8 { UInt8(ascii: "\n") }
-    @_alwaysEmitIntoClient @inlinable internal static var _tab: UInt8 { UInt8(ascii: "\t") }
+    @_alwaysEmitIntoClient @inlinable package static var _space: UInt8 { UInt8(ascii: " ") }
+    @_alwaysEmitIntoClient @inlinable package static var _return: UInt8 { UInt8(ascii: "\r") }
+    @_alwaysEmitIntoClient @inlinable package static var _newline: UInt8 { UInt8(ascii: "\n") }
+    @_alwaysEmitIntoClient @inlinable package static var _tab: UInt8 { UInt8(ascii: "\t") }
 
-    @_alwaysEmitIntoClient @inlinable internal static var _colon: UInt8 { UInt8(ascii: ":") }
+    @_alwaysEmitIntoClient @inlinable package static var _colon: UInt8 { UInt8(ascii: ":") }
     @_alwaysEmitIntoClient @inlinable internal static var _semicolon: UInt8 { UInt8(ascii: ";") }
-    @_alwaysEmitIntoClient @inlinable internal static var _comma: UInt8 { UInt8(ascii: ",") }
+    @_alwaysEmitIntoClient @inlinable package static var _comma: UInt8 { UInt8(ascii: ",") }
 
-    @_alwaysEmitIntoClient @inlinable internal static var _openbrace: UInt8 { UInt8(ascii: "{") }
-    @_alwaysEmitIntoClient @inlinable internal static var _closebrace: UInt8 { UInt8(ascii: "}") }
+    @_alwaysEmitIntoClient @inlinable package static var _openbrace: UInt8 { UInt8(ascii: "{") }
+    @_alwaysEmitIntoClient @inlinable package static var _closebrace: UInt8 { UInt8(ascii: "}") }
 
-    @_alwaysEmitIntoClient @inlinable internal static var _openbracket: UInt8 { UInt8(ascii: "[") }
-    @_alwaysEmitIntoClient @inlinable internal static var _closebracket: UInt8 { UInt8(ascii: "]") }
+    @_alwaysEmitIntoClient @inlinable package static var _openbracket: UInt8 { UInt8(ascii: "[") }
+    @_alwaysEmitIntoClient @inlinable package static var _closebracket: UInt8 { UInt8(ascii: "]") }
 
     @_alwaysEmitIntoClient @inlinable internal static var _openangle: UInt8 { UInt8(ascii: "<") }
     @_alwaysEmitIntoClient @inlinable internal static var _closeangle: UInt8 { UInt8(ascii: ">") }
 
-    @_alwaysEmitIntoClient @inlinable internal static var _quote: UInt8 { UInt8(ascii: "\"") }
-    @_alwaysEmitIntoClient @inlinable internal static var _backslash: UInt8 { UInt8(ascii: "\\") }
+    @_alwaysEmitIntoClient @inlinable package static var _quote: UInt8 { UInt8(ascii: "\"") }
+    @_alwaysEmitIntoClient @inlinable package static var _backslash: UInt8 { UInt8(ascii: "\\") }
     @_alwaysEmitIntoClient @inlinable internal static var _forwardslash: UInt8 { UInt8(ascii: "/") }
 
     @_alwaysEmitIntoClient @inlinable internal static var _equal: UInt8 { UInt8(ascii: "=") }
-    @_alwaysEmitIntoClient @inlinable internal static var _minus: UInt8 { UInt8(ascii: "-") }
-    @_alwaysEmitIntoClient @inlinable internal static var _plus: UInt8 { UInt8(ascii: "+") }
+    @_alwaysEmitIntoClient @inlinable package static var _minus: UInt8 { UInt8(ascii: "-") }
+    @_alwaysEmitIntoClient @inlinable package static var _plus: UInt8 { UInt8(ascii: "+") }
     @_alwaysEmitIntoClient @inlinable internal static var _question: UInt8 { UInt8(ascii: "?") }
     @_alwaysEmitIntoClient @inlinable internal static var _exclamation: UInt8 { UInt8(ascii: "!") }
     @_alwaysEmitIntoClient @inlinable internal static var _ampersand: UInt8 { UInt8(ascii: "&") }
     @_alwaysEmitIntoClient @inlinable internal static var _pipe: UInt8 { UInt8(ascii: "|") }
     @_alwaysEmitIntoClient @inlinable internal static var _period: UInt8 { UInt8(ascii: ".") }
-    @_alwaysEmitIntoClient @inlinable internal static var _e: UInt8 { UInt8(ascii: "e") }
-    @_alwaysEmitIntoClient @inlinable internal static var _E: UInt8 { UInt8(ascii: "E") }
+    @_alwaysEmitIntoClient @inlinable package static var _e: UInt8 { UInt8(ascii: "e") }
+    @_alwaysEmitIntoClient @inlinable package static var _E: UInt8 { UInt8(ascii: "E") }
 
     @_alwaysEmitIntoClient @inlinable internal static var _verticalTab: UInt8 { UInt8(0x0b) }
     @_alwaysEmitIntoClient @inlinable internal static var _formFeed: UInt8 { UInt8(0x0c) }
     @_alwaysEmitIntoClient @inlinable internal static var _nbsp: UInt8 { UInt8(0xa0) }
     @_alwaysEmitIntoClient @inlinable internal static var _asterisk: UInt8 { UInt8(ascii: "*") }
-    @_alwaysEmitIntoClient @inlinable internal static var _slash: UInt8 { UInt8(ascii: "/") }
+    @_alwaysEmitIntoClient @inlinable package static var _slash: UInt8 { UInt8(ascii: "/") }
     @_alwaysEmitIntoClient @inlinable internal static var _singleQuote: UInt8 { UInt8(ascii: "'") }
     @_alwaysEmitIntoClient @inlinable internal static var _dollar: UInt8 { UInt8(ascii: "$") }
     @_alwaysEmitIntoClient @inlinable internal static var _underscore: UInt8 { UInt8(ascii: "_") }
-    @_alwaysEmitIntoClient @inlinable internal static var _dot: UInt8 { UInt8(ascii: ".") }
+    @_alwaysEmitIntoClient @inlinable package static var _dot: UInt8 { UInt8(ascii: ".") }
 
     @_alwaysEmitIntoClient @inlinable internal var digitValue: Int? {
         guard _asciiNumbers.contains(self) else { return nil }
@@ -132,7 +132,7 @@ extension UInt8 {
 }
 
 
-@_alwaysEmitIntoClient @inlinable internal var _asciiNumbers: ClosedRange<UInt8> { UInt8(ascii: "0") ... UInt8(ascii: "9") }
+@_alwaysEmitIntoClient @inlinable package var _asciiNumbers: ClosedRange<UInt8> { UInt8(ascii: "0") ... UInt8(ascii: "9") }
 @_alwaysEmitIntoClient @inlinable internal var _hexCharsUpper: ClosedRange<UInt8> { UInt8(ascii: "A") ... UInt8(ascii: "F") }
 @_alwaysEmitIntoClient @inlinable internal var _hexCharsLower: ClosedRange<UInt8> { UInt8(ascii: "a") ... UInt8(ascii: "f") }
 @_alwaysEmitIntoClient @inlinable internal var _allLettersUpper: ClosedRange<UInt8> { UInt8(ascii: "A") ... UInt8(ascii: "Z") }

@@ -26,15 +26,15 @@ struct DetailedStoredProperty {
     let isOptional: Bool
     let defaultExpr: String?
 
-    let encodingStrategy: PropertyCodingStrategy?
-    let decodingStrategy: PropertyCodingStrategy?
+    let serializationStrategy: PropertySerializationStrategy?
+    let deserializationStrategy: PropertySerializationStrategy?
 
     var isRequired: Bool {
         !isOptional && defaultExpr == nil
     }
 }
 
-struct PropertyCodingStrategy {
+struct PropertySerializationStrategy {
     let strategy: String
 }
 
@@ -43,7 +43,7 @@ struct EnumCaseAssociatedValue {
     /// The original label from the enum case declaration, or `nil` for unlabeled parameters.
     let label: String?
     /// The label if present, or the positional name (_0, _1, etc.)
-    let encodedName: String
+    let serializedName: String
     let typeName: String
 }
 
@@ -57,73 +57,76 @@ struct EnumCaseInfo {
     var hasAssociatedValues: Bool { !associatedValues.isEmpty }
 }
 
-enum CodableExpansionType {
-    case encodingOnly
-    case decodingOnly
+enum SerializationExpansionType {
+    case serializationOnly
+    case deserializationOnly
     case both
     
     /// Whether the generated field enum should include key lookup functionality
-    var requiresCodingFieldLookup: Bool {
+    var requiresSerializationFieldLookup: Bool {
         switch self {
-        case .encodingOnly: false
+        case .serializationOnly: false
         default: true
         }
     }
 
     /// Whether the generated field enum should include an "unknown" case by default
-    var defaultCodingFieldIncludesUnknownCase: Bool {
+    var defaultSerializationFieldIncludesUnknownCase: Bool {
         switch self {
-        case .encodingOnly: false
+        case .serializationOnly: false
         default: true
         }
     }
 }
 
-/// Represents the kind of coding fields to generate
-protocol CodableExpansion: Equatable {
+/// Represents the kind of serialization fields to generate
+protocol SerializationExpansion: Equatable {
 
     /// Describes which set of protocol(s) we're expanding.
-    var type: CodableExpansionType { get }
+    var type: SerializationExpansionType { get }
 
-    /// The access level that the macro should use for codable protocol conformances
-    var accessLevel: CodableDeclarationAccessLevel { get }
+    /// The access level that the macro should use for serialization protocol conformances
+    var accessLevel: SerializationDeclarationAccessLevel { get }
 
-    /// The encodable/decodable/combined protocol names.
-    var encodableProtocolName: String { get }
-    var decodableProtocolName: String { get }
+    /// The serializable/deserializable/combined protocol names.
+    var serializableProtocolName: String { get }
+    var deserializableProtocolName: String { get }
     var combinedProtocolName: String { get }
     
-    /// The protocol names to use for CodingFields
-    var encodableFieldProtocolName: String { get }
-    var decodableFieldProtocolName: String { get }
+    /// The protocol names to use for Fields
+    var serializableFieldProtocolName: String { get }
+    var deserializableFieldProtocolName: String { get }
     var combinedFieldProtocolName: String { get }
 
-    /// The name of the generated CodingFields type used in encode/decode references.
+    /// The name of the generated Fields type used in serialize/deserialize references.
     var fieldTypeName: String { get }
 
     /// Whether the generated field enum should include an "unknown" case
-    func fieldTypeIncludesUnknownCase(withExpansionTypeOverride: CodableExpansionType?) -> Bool
+    func fieldTypeIncludesUnknownCase(withExpansionTypeOverride: SerializationExpansionType?) -> Bool
 
-    /// The decoder parameter type in the decode function signature (without `inout`)
-    var decoderType: String { get }
+    /// The deserializer parameter type in the deserialize function signature (without `inout`)
+    var deserializerType: String { get }
 
-    /// The struct decoder type for per-case decode methods (e.g. "some JSONDictionaryDecoder & ~Escapable")
-    var structDecoderType: String { get }
+    /// The struct deserializer type for per-case deserialize methods (e.g. "some JSONDictionaryDeserializer & ~Escapable")
+    var structDeserializerType: String { get }
 
-    /// The encoder parameter type in the encode function signature (without `inout`)
-    var encoderType: String { get }
+    /// The serializer parameter type in the serialize function signature (without `inout`)
+    var serializerType: String { get }
+
+    /// The same expansion, with a different direction.
+    func withType(_ type: SerializationExpansionType) -> Self
 }
 
-extension CodableExpansion {
+extension SerializationExpansion {
     var ownMacroNames: Set<String> {
-        [combinedProtocolName, encodableProtocolName, decodableProtocolName]
+        [combinedProtocolName, serializableProtocolName, deserializableProtocolName]
     }
     
-    func protocolName(for type: CodableExpansionType) -> String {
+    func protocolName(for type: SerializationExpansionType) -> String {
         switch type {
         case .both: combinedProtocolName
-        case .encodingOnly: encodableProtocolName
-        case .decodingOnly: decodableProtocolName
+        case .serializationOnly: serializableProtocolName
+        case .deserializationOnly: deserializableProtocolName
         }
     }
     
@@ -131,20 +134,20 @@ extension CodableExpansion {
         protocolName(for: self.type)
     }
     
-    func combinesIntoBidirectionalCodable(with otherProtocolName: String) -> Bool {
+    func combinesIntoBidirectionalSerialization(with otherProtocolName: String) -> Bool {
         if type == .both || otherProtocolName == combinedProtocolName {
             return true
         }
         return switch (currentProtocolName, otherProtocolName) {
-        case (encodableProtocolName, decodableProtocolName), (decodableProtocolName, encodableProtocolName): true
+        case (serializableProtocolName, deserializableProtocolName), (deserializableProtocolName, serializableProtocolName): true
         default: false
         }
     }
     
-    func fieldTypeProtocolName(forExpansionType expansionType: CodableExpansionType) -> String {
+    func fieldTypeProtocolName(forExpansionType expansionType: SerializationExpansionType) -> String {
         switch expansionType {
-        case .encodingOnly: encodableFieldProtocolName
-        case .decodingOnly: decodableFieldProtocolName
+        case .serializationOnly: serializableFieldProtocolName
+        case .deserializationOnly: deserializableFieldProtocolName
         case .both: combinedFieldProtocolName
         }
     }
@@ -152,34 +155,36 @@ extension CodableExpansion {
         self.fieldTypeIncludesUnknownCase(withExpansionTypeOverride: nil)
     }
     
-    func fieldTypeIncludesUnknownCase(withExpansionTypeOverride override: CodableExpansionType?) -> Bool {
-        (override ?? self.type).defaultCodingFieldIncludesUnknownCase
+    func fieldTypeIncludesUnknownCase(withExpansionTypeOverride override: SerializationExpansionType?) -> Bool {
+        (override ?? self.type).defaultSerializationFieldIncludesUnknownCase
     }
 }
 
 // MARK: - Peer Macro Detection
 
-/// Returns true if the given attribute name looks like a codable macro
-/// (ends in "Codable", "Encodable", or "Decodable").
-private func isCodableMacroName(_ name: String) -> Bool {
-    name.hasSuffix("Codable") || name.hasSuffix("Encodable") || name.hasSuffix("Decodable")
+/// Returns true if the given attribute name looks like a serialization macro
+/// (ends in "Serialization", "Serializable", or "Deserializable").
+private func isSerializationMacroName(_ name: String) -> Bool {
+    name.hasSuffix("Serialization") || name.hasSuffix("Serializable") || name.hasSuffix("Deserializable")
 }
 
-/// Encapsulates the results of peer macro detection for a codable macro expansion.
+/// Encapsulates the results of peer macro detection for a serialization macro expansion.
 struct PeerMacroInfo {
-    /// Whether a codable macro from a DIFFERENT format is present (e.g. @CommonCodable on a @JSONCodable type).
+    /// Whether a serialization macro from a DIFFERENT format is present (e.g. @CommonSerializable @CommonDeserializable on a @JSONSerializable @JSONDeserializable type).
     let multiFormat: Bool
-    /// Whether this macro is the first codable macro attribute lexically on the declaration.
+    /// Whether this macro is the first serialization macro attribute lexically on the declaration.
     let isFirst: Bool
-    /// When there are matched peer macros (e.g. @JSONDecodable alongside @JSONEncodable), this overrides the default expansion for the field types to .both
-    let codingFieldsExpansionOverride: CodableExpansionType?
+    /// When there are matched peer macros (e.g. @JSONDeserializable alongside @JSONSerializable), this overrides the default expansion for the field types to .both
+    let fieldsExpansionOverride: SerializationExpansionType?
+    /// Whether this macro is the first of its own format; only that macro emits the per-format wrapper Fields type.
+    let isFirstOfFormat: Bool
 }
 
 /// Computes all peer macro detection info for the given node, declaration, and expansion.
 func detectPeerMacros(
     node: AttributeSyntax,
     declaration: some DeclGroupSyntax,
-    expansion: some CodableExpansion
+    expansion: some SerializationExpansion
 ) -> PeerMacroInfo {
     let nodeId = node.attributeName.as(IdentifierTypeSyntax.self)
     let nodeName = nodeId?.name.text
@@ -187,30 +192,37 @@ func detectPeerMacros(
     var multiFormat = false
     var isFirst = true
     var hasSameFormatPeer = false
-    var foundFirstCodable = false
+    var foundFirstSerialization = false
+    var foundFirstOfFormat = false
+    var isFirstOfFormat = true
 
     for element in declaration.attributes {
         guard let attr = element.as(AttributeSyntax.self),
               let id = attr.attributeName.as(IdentifierTypeSyntax.self) else { continue }
         let name = id.name.text
 
-        guard isCodableMacroName(name) else { continue }
+        guard isSerializationMacroName(name) else { continue }
+
+        if expansion.ownMacroNames.contains(name), !foundFirstOfFormat {
+            foundFirstOfFormat = true
+            if name != nodeName { isFirstOfFormat = false }
+        }
 
         // Different-format peer detection
         if !expansion.ownMacroNames.contains(name) {
             multiFormat = true
         }
 
-        // isFirst: is our node the first codable macro?
-        if !foundFirstCodable {
-            foundFirstCodable = true
+        // isFirst: is our node the first serialization macro?
+        if !foundFirstSerialization {
+            foundFirstSerialization = true
             if name != nodeName {
                 isFirst = false
             }
         }
 
         // Same-format peer detection (only relevant for non-.both expansions)
-        if expansion.type != .both && expansion.combinesIntoBidirectionalCodable(with: name) {
+        if expansion.type != .both && expansion.combinesIntoBidirectionalSerialization(with: name) {
             hasSameFormatPeer = true
         }
     }
@@ -218,16 +230,17 @@ func detectPeerMacros(
     return PeerMacroInfo(
         multiFormat: multiFormat,
         isFirst: isFirst,
-        codingFieldsExpansionOverride: hasSameFormatPeer ? .both : nil
+        fieldsExpansionOverride: hasSameFormatPeer ? .both : nil,
+        isFirstOfFormat: isFirstOfFormat
     )
 }
 
-// MARK: - Codable Type Declaration
+// MARK: - Serialization Type Declaration
 
-/// Abstracts over struct and enum declarations for codable macro expansion.
+/// Abstracts over struct and enum declarations for serialization macro expansion.
 /// Validates the declaration, extracts the relevant data, and provides methods
-/// to generate the coding field, encodable, and decodable extensions.
-enum CodableTypeDeclaration {
+/// to generate the serialization field, serializable, and deserializable extensions.
+enum SerializationTypeDeclaration {
     case structDecl(typeName: TokenSyntax, properties: [DetailedStoredProperty])
     case enumDecl(typeName: TokenSyntax, cases: [EnumCaseInfo])
 
@@ -250,7 +263,7 @@ enum CodableTypeDeclaration {
             }
             self = .enumDecl(typeName: typeName, cases: cases)
         } else if declaration.is(StructDeclSyntax.self) {
-            guard let properties = extractDetailedStoredProperties(from: declaration.memberBlock, for: node, in: context) else {
+            guard let properties = extractDetailedStoredProperties(from: declaration.memberBlock, for: node, peerAttributes: declaration.attributes, in: context) else {
                 return nil
             }
             self = .structDecl(typeName: typeName, properties: properties)
@@ -263,35 +276,35 @@ enum CodableTypeDeclaration {
         }
     }
 
-    func makeCodingFieldsExtension(expansion: some CodableExpansion, peers: PeerMacroInfo) -> [ExtensionDeclSyntax] {
+    func makeFieldsExtension(expansion: some SerializationExpansion, peers: PeerMacroInfo) -> [ExtensionDeclSyntax] {
         switch self {
         case .structDecl(let typeName, let properties):
-            return NewCodableMacros.makeCodingFieldsExtension(for: typeName, from: properties, expansion: expansion, peers: peers)
+            return SerializationMacros.makeFieldsExtension(for: typeName, from: properties, expansion: expansion, peers: peers)
         case .enumDecl(let typeName, let cases):
-            return makeEnumCodingFieldsExtension(for: typeName, from: cases, expansion: expansion, peers: peers)
+            return makeEnumFieldsExtension(for: typeName, from: cases, expansion: expansion, peers: peers)
         }
     }
 
-    func makeEncodableExtension(expansion: some CodableExpansion, peers: PeerMacroInfo) -> [ExtensionDeclSyntax] {
+    func makeSerializableExtension(expansion: some SerializationExpansion, peers: PeerMacroInfo) -> [ExtensionDeclSyntax] {
         let ext: ExtensionDeclSyntax?
         switch self {
         case .structDecl(let typeName, let properties):
-            ext = NewCodableMacros.makeEncodableExtension(for: typeName, with: properties, expansion: expansion, peerInfo: peers)
+            ext = SerializationMacros.makeSerializableExtension(for: typeName, with: properties, expansion: expansion, peerInfo: peers)
         case .enumDecl(let typeName, let cases):
-            ext = makeEnumEncodableExtension(for: typeName, with: cases, expansion: expansion, peerInfo: peers)
+            ext = makeEnumSerializableExtension(for: typeName, with: cases, expansion: expansion, peerInfo: peers)
         }
         return [ext].compactMap { $0 }
     }
 
-    func makeDecodableExtension(expansion: some CodableExpansion, peers: PeerMacroInfo) -> [ExtensionDeclSyntax] {
+    func makeDeserializableExtension(expansion: some SerializationExpansion, peers: PeerMacroInfo) -> [ExtensionDeclSyntax] {
         switch self {
         case .structDecl(let typeName, let properties):
-            if let ext = NewCodableMacros.makeDecodableExtension(for: typeName, with: properties, expansion: expansion, peerInfo: peers) {
+            if let ext = SerializationMacros.makeDeserializableExtension(for: typeName, with: properties, expansion: expansion, peerInfo: peers) {
                 return [ext]
             }
             return []
         case .enumDecl(let typeName, let cases):
-            return makeEnumDecodableExtension(for: typeName, with: cases, expansion: expansion, peerInfo: peers)
+            return makeEnumDeserializableExtension(for: typeName, with: cases, expansion: expansion, peerInfo: peers)
         }
     }
 }
@@ -301,9 +314,16 @@ enum CodableTypeDeclaration {
 func extractDetailedStoredProperties(
     from members: MemberBlockSyntax,
     for node: AttributeSyntax,
+    peerAttributes: AttributeListSyntax,
     in context: some MacroExpansionContext
 ) -> [DetailedStoredProperty]? {
     var properties: [DetailedStoredProperty] = []
+    let macroName = node.attributeName.trimmedDescription
+    let hasSerializablePeer: Bool = {
+        guard macroName.hasSuffix("Deserializable") else { return false }
+        let peer = String(macroName.dropLast("Deserializable".count)) + "Serializable"
+        return peerAttributes.contains { $0.as(AttributeSyntax.self)?.attributeName.trimmedDescription == peer }
+    }()
 
     for member in members.members {
         guard let varDecl = member.decl.as(VariableDeclSyntax.self) else {
@@ -316,17 +336,17 @@ func extractDetailedStoredProperties(
             continue
         }
 
-        let customKey = customCodingKey(from: varDecl.attributes)
+        let customKey = customSerializedName(from: varDecl.attributes)
         let defaultExpr = defaultValueExpression(from: varDecl.attributes)
-        let aliases = decodableAliases(from: varDecl.attributes)
+        let aliases = deserializableAliases(from: varDecl.attributes)
         if (customKey != nil || defaultExpr != nil || !aliases.isEmpty) && varDecl.bindings.count > 1 {
             context.diagnose(.init(
                 node: Syntax(varDecl),
-                message: SharedMacroDiagnostic.codingKeyOnMultipleBindings
+                message: SharedMacroDiagnostic.serializedNameOnMultipleBindings
             ))
             continue
         }
-        let (encodingStrat, decodingStrat) = codingStrategies(from: varDecl.attributes, in: context)
+        let (serializationStrat, deserializationStrat) = serializationStrategies(from: varDecl.attributes, for: node, hasSerializablePeer: hasSerializablePeer, in: context)
 
         for binding in varDecl.bindings {
             if let accessorBlock = binding.accessorBlock {
@@ -383,8 +403,8 @@ func extractDetailedStoredProperties(
                 typeName: typeName,
                 isOptional: isOptional,
                 defaultExpr: resolvedDefaultExpr,
-                encodingStrategy: encodingStrat,
-                decodingStrategy: decodingStrat
+                serializationStrategy: serializationStrat,
+                deserializationStrategy: deserializationStrat
             ))
         }
     }
@@ -394,7 +414,7 @@ func extractDetailedStoredProperties(
 
 // MARK: - Access Level
 
-enum CodableDeclarationAccessLevel {
+enum SerializationDeclarationAccessLevel {
     case `public`
     case `package`
     case unspecified
@@ -410,7 +430,7 @@ enum CodableDeclarationAccessLevel {
 
 /// Returns the access-level modifier (with trailing space) that should be applied to
 /// members generated inside an extension of `declaration`, or `""` when no modifier is needed.
-func accessLevel(of declaration: some DeclGroupSyntax) -> CodableDeclarationAccessLevel {
+func accessLevel(of declaration: some DeclGroupSyntax) -> SerializationDeclarationAccessLevel {
     for modifier in declaration.modifiers {
         switch modifier.name.tokenKind {
         case .keyword(.public), .keyword(.open):
@@ -438,8 +458,8 @@ func extractEnumCases(
             continue
         }
 
-        let customKey = customCodingKey(from: caseDecl.attributes)
-        let aliases = decodableAliases(from: caseDecl.attributes)
+        let customKey = customSerializedName(from: caseDecl.attributes)
+        let aliases = deserializableAliases(from: caseDecl.attributes)
 
         for element in caseDecl.elements {
             let caseName = element.name.trimmedDescription
@@ -450,9 +470,9 @@ func extractEnumCases(
                 for (index, param) in paramClause.parameters.enumerated() {
                     var label = param.firstName?.trimmedDescription
                     if label == "_" { label = nil }
-                    let encodedName = label ?? "_\(index)"
+                    let serializedName = label ?? "_\(index)"
                     let typeName = param.type.trimmedDescription
-                    parameters.append(EnumCaseAssociatedValue(label: label, encodedName: encodedName, typeName: typeName))
+                    parameters.append(EnumCaseAssociatedValue(label: label, serializedName: serializedName, typeName: typeName))
                 }
             }
 
@@ -465,11 +485,11 @@ func extractEnumCases(
 
 // MARK: - Attribute Parsing Utilities
 
-func customCodingKey(from attributes: AttributeListSyntax) -> String? {
+func customSerializedName(from attributes: AttributeListSyntax) -> String? {
     for attribute in attributes {
         guard let attr = attribute.as(AttributeSyntax.self),
               let identifierType = attr.attributeName.as(IdentifierTypeSyntax.self),
-              identifierType.name.trimmedDescription == "CodingKey",
+              identifierType.name.trimmedDescription == "SerializedName",
               let arguments = attr.arguments?.as(LabeledExprListSyntax.self),
               let firstArg = arguments.first,
               let stringLiteral = firstArg.expression.as(StringLiteralExprSyntax.self),
@@ -481,12 +501,12 @@ func customCodingKey(from attributes: AttributeListSyntax) -> String? {
     return nil
 }
 
-func decodableAliases(from attributes: AttributeListSyntax) -> [String] {
+func deserializableAliases(from attributes: AttributeListSyntax) -> [String] {
     var aliases: [String] = []
     for attribute in attributes {
         guard let attr = attribute.as(AttributeSyntax.self),
               let identifierType = attr.attributeName.as(IdentifierTypeSyntax.self),
-              identifierType.name.trimmedDescription == "DecodableAlias",
+              identifierType.name.trimmedDescription == "DeserializationAlias",
               let arguments = attr.arguments?.as(LabeledExprListSyntax.self) else {
             continue
         }
@@ -504,7 +524,7 @@ func defaultValueExpression(from attributes: AttributeListSyntax) -> String? {
     for attribute in attributes {
         guard let attr = attribute.as(AttributeSyntax.self),
               let identifierType = attr.attributeName.as(IdentifierTypeSyntax.self),
-              identifierType.name.trimmedDescription == "CodableDefault",
+              identifierType.name.trimmedDescription == "DeserializationDefault",
               let arguments = attr.arguments?.as(LabeledExprListSyntax.self),
               let firstArg = arguments.first else {
             continue
@@ -514,9 +534,13 @@ func defaultValueExpression(from attributes: AttributeListSyntax) -> String? {
     return nil
 }
 
-func codingStrategies(from attributes: AttributeListSyntax, in context: some MacroExpansionContext) -> (encoding: PropertyCodingStrategy?, decoding: PropertyCodingStrategy?) {
-    var encoding: PropertyCodingStrategy?
-    var decoding: PropertyCodingStrategy?
+func serializationStrategies(from attributes: AttributeListSyntax, for macro: AttributeSyntax, hasSerializablePeer: Bool, in context: some MacroExpansionContext) -> (serialization: PropertySerializationStrategy?, deserialization: PropertySerializationStrategy?) {
+    var serialization: PropertySerializationStrategy?
+    var deserialization: PropertySerializationStrategy?
+    let macroName = macro.attributeName.trimmedDescription
+    let macroIsDeserialization = macroName.hasSuffix("Deserializable")
+    let macroIsSerialization = macroName.hasSuffix("Serializable")
+    var sharedSerializeBy: AttributeSyntax?
     for attribute in attributes {
         guard let attrSyntax = attribute.as(AttributeSyntax.self),
               let identifierType = attrSyntax.attributeName.as(IdentifierTypeSyntax.self) else {
@@ -524,23 +548,22 @@ func codingStrategies(from attributes: AttributeListSyntax, in context: some Mac
         }
 
         switch identifierType.name.trimmedDescription {
-        case "CodableBy":
-            let strat = codingStrategy(from: attrSyntax, in: context)
-            decoding = strat
-            encoding = strat
-        case "EncodableBy":
-            let strat = codingStrategy(from: attrSyntax, in: context)
-            encoding = strat
-        case "DecodableBy":
-            let strat = codingStrategy(from: attrSyntax, in: context)
-            decoding = strat
+        case "SerializeBy" where !macroIsDeserialization:
+            serialization = serializationStrategy(from: attrSyntax, in: context)
+        case "SerializeBy" where hasSerializablePeer:
+            sharedSerializeBy = attrSyntax
+        case "DeserializeBy" where !macroIsSerialization:
+            deserialization = serializationStrategy(from: attrSyntax, in: context)
         default: continue
         }
     }
-    return (encoding, decoding)
+    if deserialization == nil, let sharedSerializeBy {
+        deserialization = serializationStrategy(from: sharedSerializeBy, reportingDiagnostics: false, in: context)
+    }
+    return (serialization, deserialization)
 }
 
-func codingStrategy(from attribute: AttributeSyntax, in context: some MacroExpansionContext) -> PropertyCodingStrategy? {
+func serializationStrategy(from attribute: AttributeSyntax, reportingDiagnostics: Bool = true, in context: some MacroExpansionContext) -> PropertySerializationStrategy? {
     guard let arguments = attribute.arguments?.as(LabeledExprListSyntax.self) else {
         return nil
     }
@@ -548,7 +571,7 @@ func codingStrategy(from attribute: AttributeSyntax, in context: some MacroExpan
     guard let first = argumentIterator.next() else {
         return nil
     }
-    return .init(strategy: translateStrategyExpression(first.expression, in: context))
+    return .init(strategy: translateStrategyExpression(first.expression, attributeName: attribute.attributeName.trimmedDescription, quiet: !reportingDiagnostics, in: context))
 }
 
 /// Recursively translates a strategy expression AST into the real strategy
@@ -559,37 +582,31 @@ func codingStrategy(from attribute: AttributeSyntax, in context: some MacroExpan
 /// - Bare member access: `.pass` → `.passthrough()`, `.losslessStringConversion` → `.losslessStringConversion()`
 /// - Function calls: arguments are recursed into for nested translation.
 /// - Nested literals are handled recursively.
-private func translateStrategyExpression(_ expr: ExprSyntax, in context: some MacroExpansionContext) -> String {
+private func translateStrategyExpression(_ expr: ExprSyntax, attributeName: String, quiet: Bool, in context: some MacroExpansionContext) -> String {
+    func report(_ node: Syntax, _ message: SharedMacroDiagnostic) {
+        if !quiet { context.diagnose(.init(node: node, message: message)) }
+    }
     if let arrayExpr = expr.as(ArrayExprSyntax.self) {
         let elements = Array(arrayExpr.elements)
         guard elements.count == 1, let element = elements.first else {
-            context.diagnose(.init(
-                node: Syntax(arrayExpr),
-                message: SharedMacroDiagnostic.strategyArrayMustHaveOneElement
-            ))
+            report(Syntax(arrayExpr), SharedMacroDiagnostic.strategyArrayMustHaveOneElement(attribute: attributeName))
             return expr.trimmedDescription
         }
-        return ".array(\(translateStrategyExpression(element.expression, in: context)))"
+        return ".array(\(translateStrategyExpression(element.expression, attributeName: attributeName, quiet: quiet, in: context)))"
     }
     if let dictExpr = expr.as(DictionaryExprSyntax.self) {
         guard case .elements(let elements) = dictExpr.content else {
             // [:]  — empty dictionary literal
-            context.diagnose(.init(
-                node: Syntax(dictExpr),
-                message: SharedMacroDiagnostic.strategyDictionaryMustHaveOnePair
-            ))
+            report(Syntax(dictExpr), SharedMacroDiagnostic.strategyDictionaryMustHaveOnePair(attribute: attributeName))
             return expr.trimmedDescription
         }
         let elementArray = Array(elements)
         guard elementArray.count == 1, let element = elementArray.first else {
-            context.diagnose(.init(
-                node: Syntax(dictExpr),
-                message: SharedMacroDiagnostic.strategyDictionaryMustHaveOnePair
-            ))
+            report(Syntax(dictExpr), SharedMacroDiagnostic.strategyDictionaryMustHaveOnePair(attribute: attributeName))
             return expr.trimmedDescription
         }
-        let key = translateStrategyExpression(element.key, in: context)
-        let value = translateStrategyExpression(element.value, in: context)
+        let key = translateStrategyExpression(element.key, attributeName: attributeName, quiet: quiet, in: context)
+        let value = translateStrategyExpression(element.value, attributeName: attributeName, quiet: quiet, in: context)
         return ".dictionary(key: \(key), value: \(value))"
     }
     // Bare member access: `.pass`, `.losslessStringConversion`
@@ -605,16 +622,16 @@ private func translateStrategyExpression(_ expr: ExprSyntax, in context: some Ma
     return expr.trimmedDescription
 }
 
-// MARK: - Coding Fields Generation
+// MARK: - Serialization Fields Generation
 
-/// Unified function for generating coding fields with any expansion kind.
-/// When `peers.multiFormat` is true and `peers.isFirst` is true, generates a base CodingFields enum + wrapper struct.
+/// Unified function for generating serialization fields with any expansion kind.
+/// When `peers.multiFormat` is true and `peers.isFirst` is true, generates a base Fields enum + wrapper struct.
 /// When `peers.multiFormat` is true and `peers.isFirst` is false, generates only the wrapper struct.
 /// When `peers.multiFormat` is false, generates the current format-specific enum directly.
-func makeCodingFieldsExtension(
+func makeFieldsExtension(
     for typeName: TokenSyntax,
     from properties: [DetailedStoredProperty],
-    expansion: some CodableExpansion,
+    expansion: some SerializationExpansion,
     peers: PeerMacroInfo
 ) -> [ExtensionDeclSyntax] {
     if properties.isEmpty {
@@ -627,7 +644,7 @@ func makeCodingFieldsExtension(
             return []
         }
         // Generate format-specific enum directly.
-        if let ext = makeSingleFormatCodingFieldsEnum(for: typeName, from: properties, expansion: expansion, codingFieldsExpansionOverride: peers.codingFieldsExpansionOverride) {
+        if let ext = makeSingleFormatFieldsEnum(for: typeName, from: properties, expansion: expansion, fieldsExpansionOverride: peers.fieldsExpansionOverride) {
             return [ext]
         }
         return []
@@ -637,12 +654,13 @@ func makeCodingFieldsExtension(
     var results: [ExtensionDeclSyntax] = []
 
     if peers.isFirst {
-        if let base = makeBaseCodingFieldsEnum(for: typeName, from: properties, expansion: expansion) {
+        if let base = makeBaseFieldsEnum(for: typeName, from: properties, expansion: expansion) {
             results.append(base)
         }
     }
 
-    if let wrapper = makeWrapperFieldsStruct(for: typeName, from: properties, expansion: expansion) {
+    if peers.isFirstOfFormat,
+       let wrapper = makeWrapperFieldsStruct(for: typeName, from: properties, expansion: peers.fieldsExpansionOverride.map { expansion.withType($0) } ?? expansion) {
         results.append(wrapper)
     }
 
@@ -650,18 +668,18 @@ func makeCodingFieldsExtension(
 }
 
 /// Generates the original format-specific enum (used when no peer macro is present).
-/// When `codingFieldsExpansionOverride` is `.both`, generates as if this were a bidirectional expansion
+/// When `fieldsExpansionOverride` is `.both`, generates as if this were a bidirectional expansion
 /// (includes unknown case, key lookup, and combined protocol conformance).
-/// This handles the case where @JSONEncodable + @JSONDecodable are used together.
-private func makeSingleFormatCodingFieldsEnum(
+/// This handles the case where @JSONSerializable + @JSONDeserializable are used together.
+private func makeSingleFormatFieldsEnum(
     for typeName: TokenSyntax,
     from properties: [DetailedStoredProperty],
-    expansion: some CodableExpansion,
-    codingFieldsExpansionOverride: CodableExpansionType? = nil
+    expansion: some SerializationExpansion,
+    fieldsExpansionOverride: SerializationExpansionType? = nil
 ) -> ExtensionDeclSyntax? {
-    let includesUnknown = expansion.fieldTypeIncludesUnknownCase(withExpansionTypeOverride: codingFieldsExpansionOverride)
-    let effectiveFieldExpansionType = codingFieldsExpansionOverride ?? expansion.type
-    let includesKeyLookup = effectiveFieldExpansionType.requiresCodingFieldLookup
+    let includesUnknown = expansion.fieldTypeIncludesUnknownCase(withExpansionTypeOverride: fieldsExpansionOverride)
+    let effectiveFieldExpansionType = fieldsExpansionOverride ?? expansion.type
+    let includesKeyLookup = effectiveFieldExpansionType.requiresSerializationFieldLookup
     let protocolName = expansion.fieldTypeProtocolName(forExpansionType: effectiveFieldExpansionType)
 
     let casesList = properties.map { "case \($0.name)" } + (includesUnknown ? ["case unknown"] : [])
@@ -683,7 +701,7 @@ private func makeSingleFormatCodingFieldsEnum(
         }
         let fieldForKeyCases = fieldForKeyCasesList.joined(separator: "\n")
 
-        let defaultCase = includesUnknown ? ".unknown" : "throw CodingError.unknownKey(key)"
+        let defaultCase = includesUnknown ? ".unknown" : "throw DeserializationError.unknownKey(key)"
 
         decl = """
         extension \(typeName) {
@@ -697,7 +715,7 @@ private func makeSingleFormatCodingFieldsEnum(
                     }
                 }
 
-                static func field(for key: UTF8Span) throws(CodingError.Decoding) -> \(raw: expansion.fieldTypeName) {
+                static func field(for key: UTF8Span) throws(DeserializationError) -> \(raw: expansion.fieldTypeName) {
                     switch UTF8SpanComparator(key) {
                     \(raw: fieldForKeyCases)
                     default:
@@ -726,12 +744,12 @@ private func makeSingleFormatCodingFieldsEnum(
     return decl.as(ExtensionDeclSyntax.self)
 }
 
-/// Generates the shared base CodingFields enum (cases + staticString + field(for:comparator:)).
-/// The base always includes the `unknown` case and `field(for:comparator:)` since the peer macro may need decoding.
-private func makeBaseCodingFieldsEnum(
+/// Generates the shared base Fields enum (cases + staticString + field(for:comparator:)).
+/// The base always includes the `unknown` case and `field(for:comparator:)` since the peer macro may need deserialization.
+private func makeBaseFieldsEnum(
     for typeName: TokenSyntax,
     from properties: [DetailedStoredProperty],
-    expansion: some CodableExpansion
+    expansion: some SerializationExpansion
 ) -> ExtensionDeclSyntax? {
     // Base always includes unknown and key lookup since the peer macro may need them.
     let casesList = properties.map { "case \($0.name)" } + ["case unknown"]
@@ -753,7 +771,7 @@ private func makeBaseCodingFieldsEnum(
 
     let decl: DeclSyntax = """
     extension \(typeName) {
-        enum CodingFields {
+        enum Fields {
             \(raw: cases)
 
             @_transparent
@@ -764,7 +782,7 @@ private func makeBaseCodingFieldsEnum(
             }
 
             @inline(__always)
-            static func field(for key: UTF8Span, comparator: some DecodingFieldUTF8SpanComparator & ~Escapable) throws(CodingError.Decoding) -> CodingFields {
+            static func field(for key: UTF8Span, comparator: some DeserializationFieldUTF8SpanComparator & ~Escapable) throws(DeserializationError) -> Fields {
                 switch comparator {
                 \(raw: fieldForKeyCases)
                 default:
@@ -777,20 +795,20 @@ private func makeBaseCodingFieldsEnum(
     return decl.as(ExtensionDeclSyntax.self)
 }
 
-/// Generates a format-specific wrapper struct that delegates to the base CodingFields enum.
+/// Generates a format-specific wrapper struct that delegates to the base Fields enum.
 private func makeWrapperFieldsStruct(
     for typeName: TokenSyntax,
     from properties: [DetailedStoredProperty],
-    expansion: some CodableExpansion
+    expansion: some SerializationExpansion
 ) -> ExtensionDeclSyntax? {
     let fieldTypeProtocolName = expansion.fieldTypeProtocolName(forExpansionType: expansion.type)
     let decl: DeclSyntax
-    if expansion.type.requiresCodingFieldLookup {
+    if expansion.type.requiresSerializationFieldLookup {
         decl = """
         extension \(typeName) {
             struct \(raw: expansion.fieldTypeName): \(raw: fieldTypeProtocolName) {
-                var base: CodingFields
-                init(_ base: CodingFields) { self.base = base }
+                var base: Fields
+                init(_ base: Fields) { self.base = base }
 
                 @_transparent
                 var staticString: StaticString {
@@ -798,8 +816,8 @@ private func makeWrapperFieldsStruct(
                 }
 
                 @inline(__always)
-                static func field(for key: UTF8Span) throws(CodingError.Decoding) -> \(raw: expansion.fieldTypeName) {
-                    .init(try CodingFields.field(for: key, comparator: UTF8SpanComparator(key)))
+                static func field(for key: UTF8Span) throws(DeserializationError) -> \(raw: expansion.fieldTypeName) {
+                    .init(try Fields.field(for: key, comparator: UTF8SpanComparator(key)))
                 }
             }
         }
@@ -808,8 +826,8 @@ private func makeWrapperFieldsStruct(
         decl = """
         extension \(typeName) {
             struct \(raw: expansion.fieldTypeName): \(raw: fieldTypeProtocolName) {
-                var base: CodingFields
-                init(_ base: CodingFields) { self.base = base }
+                var base: Fields
+                init(_ base: Fields) { self.base = base }
 
                 @_transparent
                 var staticString: StaticString {
@@ -826,30 +844,30 @@ private func makeWrapperFieldsStruct(
 
 enum SharedMacroDiagnostic: DiagnosticMessage {
     case notAStructOrEnum(macroName: String)
-    case codingKeyOnMultipleBindings
+    case serializedNameOnMultipleBindings
     case missingTypeAnnotation(macroName: String)
-    case strategyArrayMustHaveOneElement
-    case strategyDictionaryMustHaveOnePair
+    case strategyArrayMustHaveOneElement(attribute: String)
+    case strategyDictionaryMustHaveOnePair(attribute: String)
 
     var message: String {
         switch self {
         case .notAStructOrEnum(let macroName):
             return "@\(macroName) can only be applied to structs or enums"
-        case .codingKeyOnMultipleBindings:
-            return "@CodingKey cannot be applied to a declaration with multiple bindings"
+        case .serializedNameOnMultipleBindings:
+            return "@SerializedName cannot be applied to a declaration with multiple bindings"
         case .missingTypeAnnotation(let macroName):
             return "@\(macroName) requires all stored properties to have explicit type annotations"
-        case .strategyArrayMustHaveOneElement:
-            return "@CodableBy array literal must contain exactly one element (the element strategy)"
-        case .strategyDictionaryMustHaveOnePair:
-            return "@CodableBy dictionary literal must contain exactly one key-value pair (the key and value strategies)"
+        case .strategyArrayMustHaveOneElement(let attribute):
+            return "@\(attribute) array literal must contain exactly one element (the element strategy)"
+        case .strategyDictionaryMustHaveOnePair(let attribute):
+            return "@\(attribute) dictionary literal must contain exactly one key-value pair (the key and value strategies)"
         }
     }
 
     var id: String {
         switch self {
         case .notAStructOrEnum: "notAStructOrEnum"
-        case .codingKeyOnMultipleBindings: "codingKeyOnMultipleBindings"
+        case .serializedNameOnMultipleBindings: "serializedNameOnMultipleBindings"
         case .missingTypeAnnotation: "missingTypeAnnotation"
         case .strategyArrayMustHaveOneElement: "strategyArrayMustHaveOneElement"
         case .strategyDictionaryMustHaveOnePair: "strategyDictionaryMustHaveOnePair"
@@ -857,52 +875,52 @@ enum SharedMacroDiagnostic: DiagnosticMessage {
     }
 
     var diagnosticID: MessageID {
-        MessageID(domain: "NewCodableMacros", id: self.id)
+        MessageID(domain: "SerializationMacros", id: self.id)
     }
 
     var severity: DiagnosticSeverity { .error }
 }
 
-// MARK: - Encodable Extension Generation
+// MARK: - Serializable Extension Generation
 
-func makeEncodableExtension(
+func makeSerializableExtension(
     for typeName: TokenSyntax,
     with properties: [DetailedStoredProperty],
-    expansion: some CodableExpansion,
+    expansion: some SerializationExpansion,
     peerInfo: PeerMacroInfo
 ) -> ExtensionDeclSyntax? {
     let accessLevelPrefix = expansion.accessLevel.inlineDeclPrefix
     let extensionDecl: DeclSyntax
     if properties.isEmpty {
         extensionDecl = """
-        extension \(typeName): \(raw: expansion.encodableProtocolName) {
-            \(raw: accessLevelPrefix)func encode(to encoder: inout \(raw: expansion.encoderType)) throws(CodingError.Encoding) {
-                try encoder.encodeStructFields(count: 0) { _ throws(CodingError.Encoding) in
+        extension \(typeName): \(raw: expansion.serializableProtocolName) {
+            \(raw: accessLevelPrefix)func serialize(to serializer: inout \(raw: expansion.serializerType)) throws(SerializationError) {
+                try serializer.serializeStructFields(count: 0) { _ throws(SerializationError) in
                 }
             }
         }
         """
     } else {
         let fieldType = expansion.fieldTypeName
-        let encodeStatements: String
+        let serializeStatements: String
         if peerInfo.multiFormat {
-            encodeStatements = properties.map { prop in
-                if let encodingStrat = prop.encodingStrategy {
+            serializeStatements = properties.map { prop in
+                if let serializationStrat = prop.serializationStrategy {
                     return """
-                    try structEncoder.encode(field: \(fieldType)(.\(prop.name))) { valueEncoder throws(CodingError.Encoding) in try valueEncoder.encode(self.\(prop.name), using: \(encodingStrat.strategy)) }
+                    try structSerializer.serialize(field: \(fieldType)(.\(prop.name))) { valueSerializer throws(SerializationError) in try valueSerializer.serialize(self.\(prop.name), using: \(serializationStrat.strategy)) }
                     """
                 } else {
-                    return "try structEncoder.encode(field: \(fieldType)(.\(prop.name)), value: self.\(prop.name))"
+                    return "try structSerializer.serialize(field: \(fieldType)(.\(prop.name)), value: self.\(prop.name))"
                 }
             }.joined(separator: "\n")
         } else {
-            encodeStatements = properties.map { prop in
-                if let encodingStrat = prop.encodingStrategy {
+            serializeStatements = properties.map { prop in
+                if let serializationStrat = prop.serializationStrategy {
                     return """
-                    try structEncoder.encode(field: \(fieldType).\(prop.name)) { valueEncoder throws(CodingError.Encoding) in try valueEncoder.encode(self.\(prop.name), using: \(encodingStrat.strategy)) }
+                    try structSerializer.serialize(field: \(fieldType).\(prop.name)) { valueSerializer throws(SerializationError) in try valueSerializer.serialize(self.\(prop.name), using: \(serializationStrat.strategy)) }
                     """
                 } else {
-                    return "try structEncoder.encode(field: \(fieldType).\(prop.name), value: self.\(prop.name))"
+                    return "try structSerializer.serialize(field: \(fieldType).\(prop.name), value: self.\(prop.name))"
                 }
             }.joined(separator: "\n")
         }
@@ -910,10 +928,10 @@ func makeEncodableExtension(
         let fieldCount = properties.count
 
         extensionDecl = """
-        extension \(typeName): \(raw: expansion.encodableProtocolName) {
-            \(raw: accessLevelPrefix)func encode(to encoder: inout \(raw: expansion.encoderType)) throws(CodingError.Encoding) {
-                try encoder.encodeStructFields(count: \(raw: fieldCount)) { structEncoder throws(CodingError.Encoding) in
-                    \(raw: encodeStatements)
+        extension \(typeName): \(raw: expansion.serializableProtocolName) {
+            \(raw: accessLevelPrefix)func serialize(to serializer: inout \(raw: expansion.serializerType)) throws(SerializationError) {
+                try serializer.serializeStructFields(count: \(raw: fieldCount)) { structSerializer throws(SerializationError) in
+                    \(raw: serializeStatements)
                 }
             }
         }
@@ -923,21 +941,21 @@ func makeEncodableExtension(
     return extensionDecl.as(ExtensionDeclSyntax.self)
 }
 
-// MARK: - Decodable Extension Generation
+// MARK: - Deserializable Extension Generation
 
-func makeDecodableExtension(
+func makeDeserializableExtension(
     for typeName: TokenSyntax,
     with properties: [DetailedStoredProperty],
-    expansion: some CodableExpansion,
+    expansion: some SerializationExpansion,
     peerInfo: PeerMacroInfo
 ) -> ExtensionDeclSyntax? {
     let accessLevelPrefix = expansion.accessLevel.inlineDeclPrefix
     let decl: DeclSyntax
     if properties.isEmpty {
         decl = """
-        extension \(typeName): \(raw: expansion.decodableProtocolName) {
-            \(raw: accessLevelPrefix)static func decode(from decoder: inout \(raw: expansion.decoderType)) throws(CodingError.Decoding) -> \(typeName) {
-                try decoder.decodeStruct { _ throws(CodingError.Decoding) in
+        extension \(typeName): \(raw: expansion.deserializableProtocolName) {
+            \(raw: accessLevelPrefix)static func deserialize(from deserializer: inout \(raw: expansion.deserializerType)) throws(DeserializationError) -> \(typeName) {
+                try deserializer.deserializeStruct { _ throws(DeserializationError) in
                     \(typeName)()
                 }
             }
@@ -950,12 +968,12 @@ func makeDecodableExtension(
 
         let switchCases = properties.map { prop in
             let valueProducer: String
-            if let strat = prop.decodingStrategy {
-                valueProducer = "valueDecoder.decode(using: \(strat.strategy))"
+            if let strat = prop.deserializationStrategy {
+                valueProducer = "valueDeserializer.deserialize(using: \(strat.strategy))"
             } else if prop.isOptional {
-                valueProducer = "valueDecoder.decode(\(prop.typeName)?.self)"
+                valueProducer = "valueDeserializer.deserialize(\(prop.typeName)?.self)"
             } else {
-                valueProducer = "valueDecoder.decode(\(prop.typeName).self)"
+                valueProducer = "valueDeserializer.deserialize(\(prop.typeName).self)"
             }
             return "case .\(prop.name): \(prop.name) = try \(valueProducer)"
         }.joined(separator: "\n")
@@ -973,7 +991,7 @@ func makeDecodableExtension(
             guardAndReturn = "return \(typeName)(\(args))"
         } else {
             let requiredFieldGuards = requiredProperties.map {
-                "guard let \($0.name) else { throw CodingError.dataCorrupted(debugDescription: \"Missing required field '\($0.key)'\") }"
+                "guard let \($0.name) else { throw DeserializationError.dataCorrupted(debugDescription: \"Missing required field '\($0.key)'\") }"
             }.joined(separator: "\n")
             let args = properties.map { prop -> String in
                 if let defaultExpr = prop.defaultExpr {
@@ -984,17 +1002,17 @@ func makeDecodableExtension(
             guardAndReturn = requiredFieldGuards + "\nreturn \(typeName)(\(args))"
         }
 
-        let switchExpr = peerInfo.multiFormat ? "_codingField!.base" : "_codingField!"
+        let switchExpr = peerInfo.multiFormat ? "_serializationField!.base" : "_serializationField!"
 
         decl = """
-        extension \(typeName): \(raw: expansion.decodableProtocolName) {
-            \(raw: accessLevelPrefix)static func decode(from decoder: inout \(raw: expansion.decoderType)) throws(CodingError.Decoding) -> \(typeName) {
-                try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
+        extension \(typeName): \(raw: expansion.deserializableProtocolName) {
+            \(raw: accessLevelPrefix)static func deserialize(from deserializer: inout \(raw: expansion.deserializerType)) throws(DeserializationError) -> \(typeName) {
+                try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
                     \(raw: varDeclarations)
-                    var _codingField: \(raw: expansion.fieldTypeName)?
-                    try structDecoder.decodeEachField { fieldDecoder throws(CodingError.Decoding) in
-                        _codingField = try fieldDecoder.decode(\(raw: expansion.fieldTypeName).self)
-                    } andValue: { valueDecoder throws(CodingError.Decoding) in
+                    var _serializationField: \(raw: expansion.fieldTypeName)?
+                    try structDeserializer.deserializeEachField { fieldDeserializer throws(DeserializationError) in
+                        _serializationField = try fieldDeserializer.deserialize(\(raw: expansion.fieldTypeName).self)
+                    } andValue: { valueDeserializer throws(DeserializationError) in
                         switch \(raw: switchExpr) {
                         \(raw: switchCases)
                         case .unknown: break
@@ -1010,14 +1028,14 @@ func makeDecodableExtension(
     return decl.as(ExtensionDeclSyntax.self)
 }
 
-// MARK: - Enum Coding Fields Generation
+// MARK: - Enum Serialization Fields Generation
 
-/// Generates the CodingFields extension(s) for an enum type's case names,
+/// Generates the Fields extension(s) for an enum type's case names,
 /// along with per-case field enums for cases with associated values.
-func makeEnumCodingFieldsExtension(
+func makeEnumFieldsExtension(
     for typeName: TokenSyntax,
     from cases: [EnumCaseInfo],
-    expansion: some CodableExpansion,
+    expansion: some SerializationExpansion,
     peers: PeerMacroInfo
 ) -> [ExtensionDeclSyntax] {
     if cases.isEmpty {
@@ -1030,7 +1048,7 @@ func makeEnumCodingFieldsExtension(
             return []
         }
         // Generate format-specific enum directly.
-        if let ext = makeSingleFormatEnumCodingFields(for: typeName, from: cases, expansion: expansion, codingFieldsExpansionOverride: peers.codingFieldsExpansionOverride) {
+        if let ext = makeSingleFormatEnumFields(for: typeName, from: cases, expansion: expansion, fieldsExpansionOverride: peers.fieldsExpansionOverride) {
             return [ext]
         }
         return []
@@ -1040,28 +1058,29 @@ func makeEnumCodingFieldsExtension(
     var results: [ExtensionDeclSyntax] = []
 
     if peers.isFirst {
-        if let base = makeBaseEnumCodingFields(for: typeName, from: cases, expansion: expansion) {
+        if let base = makeBaseEnumFields(for: typeName, from: cases, expansion: expansion) {
             results.append(base)
         }
     }
 
-    if let wrapper = makeEnumWrapperFieldsStruct(for: typeName, from: cases, expansion: expansion) {
+    if peers.isFirstOfFormat,
+       let wrapper = makeEnumWrapperFieldsStruct(for: typeName, from: cases, expansion: peers.fieldsExpansionOverride.map { expansion.withType($0) } ?? expansion) {
         results.append(wrapper)
     }
 
     return results
 }
 
-/// Generates the original format-specific enum CodingFields for an enum type (single macro case).
-/// When `codingFieldsExpansionOverride` is `.both`, generates as if this were a bidirectional expansion.
-private func makeSingleFormatEnumCodingFields(
+/// Generates the original format-specific enum Fields for an enum type (single macro case).
+/// When `fieldsExpansionOverride` is `.both`, generates as if this were a bidirectional expansion.
+private func makeSingleFormatEnumFields(
     for typeName: TokenSyntax,
     from cases: [EnumCaseInfo],
-    expansion: some CodableExpansion,
-    codingFieldsExpansionOverride: CodableExpansionType? = nil
+    expansion: some SerializationExpansion,
+    fieldsExpansionOverride: SerializationExpansionType? = nil
 ) -> ExtensionDeclSyntax? {
-    let effectiveFieldExpansionType = codingFieldsExpansionOverride ?? expansion.type
-    let includesKeyLookup = (codingFieldsExpansionOverride ?? expansion.type).requiresCodingFieldLookup
+    let effectiveFieldExpansionType = fieldsExpansionOverride ?? expansion.type
+    let includesKeyLookup = (fieldsExpansionOverride ?? expansion.type).requiresSerializationFieldLookup
     let protocolName = expansion.fieldTypeProtocolName(forExpansionType: effectiveFieldExpansionType)
 
     let casesList = cases.map { "case \($0.name)" }
@@ -1073,7 +1092,7 @@ private func makeSingleFormatEnumCodingFields(
     let joinedSwitchCases = switchCasesList.joined(separator: "\n")
 
     // Generate per-case field enums for cases with associated values
-    let perCaseFieldEnums = generatePerCaseFieldEnums(for: typeName, from: cases, expansion: expansion, codingFieldsExpansionOverride: codingFieldsExpansionOverride)
+    let perCaseFieldEnums = generatePerCaseFieldEnums(for: typeName, from: cases, expansion: expansion, fieldsExpansionOverride: fieldsExpansionOverride)
     let perCaseSection = perCaseFieldEnums.isEmpty ? "" : "\n\n\(perCaseFieldEnums)"
 
     let decl: DeclSyntax
@@ -1099,11 +1118,11 @@ private func makeSingleFormatEnumCodingFields(
             }
         }
 
-        static func field(for key: UTF8Span) throws(CodingError.Decoding) -> \(raw: expansion.fieldTypeName) {
+        static func field(for key: UTF8Span) throws(DeserializationError) -> \(raw: expansion.fieldTypeName) {
             switch UTF8SpanComparator(key) {
             \(raw: fieldForKeyCases)
             default:
-                throw CodingError.unknownKey(key)
+                throw DeserializationError.unknownKey(key)
             }
         }\(raw: perCaseSection)
         }
@@ -1128,12 +1147,12 @@ private func makeSingleFormatEnumCodingFields(
     return decl.as(ExtensionDeclSyntax.self)
 }
 
-/// Generates the shared base CodingFields enum for an enum type (with per-case field enums).
-/// The base always includes `field(for:comparator:)` since the peer macro may need decoding.
-private func makeBaseEnumCodingFields(
+/// Generates the shared base Fields enum for an enum type (with per-case field enums).
+/// The base always includes `field(for:comparator:)` since the peer macro may need deserialization.
+private func makeBaseEnumFields(
     for typeName: TokenSyntax,
     from cases: [EnumCaseInfo],
-    expansion: some CodableExpansion
+    expansion: some SerializationExpansion
 ) -> ExtensionDeclSyntax? {
     let casesList = cases.map { "case \($0.name)" }
     let joinedCases = casesList.joined(separator: "\n")
@@ -1158,7 +1177,7 @@ private func makeBaseEnumCodingFields(
 
     let decl: DeclSyntax = """
     extension \(typeName) {
-    enum CodingFields {
+    enum Fields {
     \(raw: joinedCases)
 
     @_transparent
@@ -1169,11 +1188,11 @@ private func makeBaseEnumCodingFields(
     }
 
     @inline(__always)
-    static func field(for key: UTF8Span, comparator: some DecodingFieldUTF8SpanComparator & ~Escapable) throws(CodingError.Decoding) -> CodingFields {
+    static func field(for key: UTF8Span, comparator: some DeserializationFieldUTF8SpanComparator & ~Escapable) throws(DeserializationError) -> Fields {
         switch comparator {
         \(raw: fieldForKeyCases)
         default:
-            throw CodingError.unknownKey(key)
+            throw DeserializationError.unknownKey(key)
         }
     }\(raw: perCaseSection)
     }
@@ -1183,7 +1202,7 @@ private func makeBaseEnumCodingFields(
 }
 
 /// Generates base per-case field enums for enum cases with associated values.
-/// These live inside the shared `CodingFields` enum and contain cases, `staticString`,
+/// These live inside the shared `Fields` enum and contain cases, `staticString`,
 /// and a generic `field(for:comparator:)` method.
 private func generateBasePerCaseFieldEnums(
     for typeName: TokenSyntax,
@@ -1194,13 +1213,13 @@ private func generateBasePerCaseFieldEnums(
 
     let perCaseFieldEnums = casesWithAssociatedValues.map { enumCase -> String in
         let fieldsEnumName = "\(capitalizedCaseName(enumCase.name))Fields"
-        let fieldCases = enumCase.associatedValues.map { "case \($0.encodedName)" }.joined(separator: "\n")
+        let fieldCases = enumCase.associatedValues.map { "case \($0.serializedName)" }.joined(separator: "\n")
         let fieldSwitchCases = enumCase.associatedValues.map {
-            "case .\($0.encodedName): \"\($0.encodedName)\""
+            "case .\($0.serializedName): \"\($0.serializedName)\""
         }.joined(separator: "\n")
 
         let fieldForKeyCases = enumCase.associatedValues.map {
-            "case \"\($0.encodedName)\": .\($0.encodedName)"
+            "case \"\($0.serializedName)\": .\($0.serializedName)"
         }.joined(separator: "\n")
 
         return """
@@ -1215,11 +1234,11 @@ private func generateBasePerCaseFieldEnums(
         }
 
         @inline(__always)
-        static func field(for key: UTF8Span, comparator: some DecodingFieldUTF8SpanComparator & ~Escapable) throws(CodingError.Decoding) -> \(fieldsEnumName) {
+        static func field(for key: UTF8Span, comparator: some DeserializationFieldUTF8SpanComparator & ~Escapable) throws(DeserializationError) -> \(fieldsEnumName) {
             switch comparator {
             \(fieldForKeyCases)
             default:
-                throw CodingError.unknownKey(key)
+                throw DeserializationError.unknownKey(key)
             }
         }
         }
@@ -1232,7 +1251,7 @@ private func generateBasePerCaseFieldEnums(
 private func makeEnumWrapperFieldsStruct(
     for typeName: TokenSyntax,
     from cases: [EnumCaseInfo],
-    expansion: some CodableExpansion
+    expansion: some SerializationExpansion
 ) -> ExtensionDeclSyntax? {
     // Generate per-case field wrapper structs that live inside the wrapper struct
     let fieldProtocolName = expansion.fieldTypeProtocolName(forExpansionType: expansion.type)
@@ -1240,12 +1259,12 @@ private func makeEnumWrapperFieldsStruct(
     let perCaseSection = perCaseFieldWrappers.isEmpty ? "" : "\n\n\(perCaseFieldWrappers)"
 
     let decl: DeclSyntax
-    if expansion.type.requiresCodingFieldLookup {
+    if expansion.type.requiresSerializationFieldLookup {
         decl = """
         extension \(typeName) {
         struct \(raw: expansion.fieldTypeName): \(raw: fieldProtocolName) {
-        var base: CodingFields
-        init(_ base: CodingFields) { self.base = base }
+        var base: Fields
+        init(_ base: Fields) { self.base = base }
 
         @_transparent
         var staticString: StaticString {
@@ -1253,8 +1272,8 @@ private func makeEnumWrapperFieldsStruct(
         }
 
         @inline(__always)
-        static func field(for key: UTF8Span) throws(CodingError.Decoding) -> \(raw: expansion.fieldTypeName) {
-            .init(try CodingFields.field(for: key, comparator: UTF8SpanComparator(key)))
+        static func field(for key: UTF8Span) throws(DeserializationError) -> \(raw: expansion.fieldTypeName) {
+            .init(try Fields.field(for: key, comparator: UTF8SpanComparator(key)))
         }\(raw: perCaseSection)
         }
         }
@@ -1263,8 +1282,8 @@ private func makeEnumWrapperFieldsStruct(
         decl = """
         extension \(typeName) {
         struct \(raw: expansion.fieldTypeName): \(raw: fieldProtocolName) {
-        var base: CodingFields
-        init(_ base: CodingFields) { self.base = base }
+        var base: Fields
+        init(_ base: Fields) { self.base = base }
 
         @_transparent
         var staticString: StaticString {
@@ -1283,67 +1302,67 @@ private func makeEnumWrapperFieldsStruct(
 private func generatePerCaseFieldEnums(
     for typeName: TokenSyntax,
     from cases: [EnumCaseInfo],
-    expansion: some CodableExpansion,
-    codingFieldsExpansionOverride: CodableExpansionType? = nil
+    expansion: some SerializationExpansion,
+    fieldsExpansionOverride: SerializationExpansionType? = nil
 ) -> String {
     let casesWithAssociatedValues = cases.filter { $0.hasAssociatedValues }
-    let effectiveFieldExpansionType = codingFieldsExpansionOverride ?? expansion.type
-    let includesKeyLookup = effectiveFieldExpansionType.requiresCodingFieldLookup
-    let includesDecode = effectiveFieldExpansionType != .encodingOnly
+    let effectiveFieldExpansionType = fieldsExpansionOverride ?? expansion.type
+    let includesKeyLookup = effectiveFieldExpansionType.requiresSerializationFieldLookup
+    let includesDeserialize = effectiveFieldExpansionType != .serializationOnly
     let protocolName = expansion.fieldTypeProtocolName(forExpansionType: effectiveFieldExpansionType)
     let perCaseFieldEnums = casesWithAssociatedValues.map { enumCase -> String in
         let fieldsEnumName = "\(capitalizedCaseName(enumCase.name))Fields"
-        let fieldCases = enumCase.associatedValues.map { "case \($0.encodedName)" }.joined(separator: "\n")
+        let fieldCases = enumCase.associatedValues.map { "case \($0.serializedName)" }.joined(separator: "\n")
         let fieldSwitchCases = enumCase.associatedValues.map {
-            "case .\($0.encodedName): \"\($0.encodedName)\""
+            "case .\($0.serializedName): \"\($0.serializedName)\""
         }.joined(separator: "\n")
 
-        let decodeSection: String
-        if includesDecode {
+        let deserializeSection: String
+        if includesDeserialize {
             let varDeclarations = enumCase.associatedValues.map {
-                "var \($0.encodedName): \($0.typeName)?"
+                "var \($0.serializedName): \($0.typeName)?"
             }.joined(separator: "\n        ")
 
-            let decodeSwitchCases = enumCase.associatedValues.map {
-                "case .\($0.encodedName): \($0.encodedName) = try valueDecoder.decode(\($0.typeName).self)"
+            let deserializeSwitchCases = enumCase.associatedValues.map {
+                "case .\($0.serializedName): \($0.serializedName) = try valueDeserializer.deserialize(\($0.typeName).self)"
             }.joined(separator: "\n            ")
 
-            let guardLetNames = enumCase.associatedValues.map { "let \($0.encodedName)" }.joined(separator: ", ")
+            let guardLetNames = enumCase.associatedValues.map { "let \($0.serializedName)" }.joined(separator: ", ")
 
             let args = enumCase.associatedValues.map { param -> String in
                 if param.label != nil {
-                    return "\(param.encodedName): \(param.encodedName)"
+                    return "\(param.serializedName): \(param.serializedName)"
                 } else {
-                    return "\(param.encodedName)"
+                    return "\(param.serializedName)"
                 }
             }.joined(separator: ", ")
 
-            decodeSection = """
+            deserializeSection = """
 
 
-                static func decode(from decoder: inout \(expansion.structDecoderType)) throws(CodingError.Decoding) -> \(typeName) {
+                static func deserialize(from deserializer: inout \(expansion.structDeserializerType)) throws(DeserializationError) -> \(typeName) {
                     \(varDeclarations)
                     var _field: \(fieldsEnumName)?
-                    try decoder.decodeEachField { fieldDecoder throws(CodingError.Decoding) in
-                        _field = try fieldDecoder.decode(\(fieldsEnumName).self)
-                    } andValue: { valueDecoder throws(CodingError.Decoding) in
+                    try deserializer.deserializeEachField { fieldDeserializer throws(DeserializationError) in
+                        _field = try fieldDeserializer.deserialize(\(fieldsEnumName).self)
+                    } andValue: { valueDeserializer throws(DeserializationError) in
                         switch _field! {
-                        \(decodeSwitchCases)
+                        \(deserializeSwitchCases)
                         }
                     }
                     guard \(guardLetNames) else {
-                        throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                        throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
                     }
                     return .\(enumCase.name)(\(args))
                 }
             """
         } else {
-            decodeSection = ""
+            deserializeSection = ""
         }
 
         if includesKeyLookup {
             let fieldForKeyCases = enumCase.associatedValues.map {
-                "case \"\($0.encodedName)\": .\($0.encodedName)"
+                "case \"\($0.serializedName)\": .\($0.serializedName)"
             }.joined(separator: "\n")
 
             return """
@@ -1357,13 +1376,13 @@ private func generatePerCaseFieldEnums(
                     }
                 }
 
-                static func field(for key: UTF8Span) throws(CodingError.Decoding) -> \(fieldsEnumName) {
+                static func field(for key: UTF8Span) throws(DeserializationError) -> \(fieldsEnumName) {
                     switch UTF8SpanComparator(key) {
                     \(fieldForKeyCases)
                     default:
-                        throw CodingError.unknownKey(key)
+                        throw DeserializationError.unknownKey(key)
                     }
-                }\(decodeSection)
+                }\(deserializeSection)
             }
             """
         } else {
@@ -1376,7 +1395,7 @@ private func generatePerCaseFieldEnums(
                     switch self {
                     \(fieldSwitchCases)
                     }
-                }\(decodeSection)
+                }\(deserializeSection)
             }
             """
         }
@@ -1385,69 +1404,69 @@ private func generatePerCaseFieldEnums(
 }
 
 /// Generates per-case wrapper structs for enum cases with associated values (multi-format case).
-/// These wrap the base `CodingFields.XxxFields` enum and add format-specific `decode(from:)`.
+/// These wrap the base `Fields.XxxFields` enum and add format-specific `deserialize(from:)`.
 private func generatePerCaseFieldWrapperStructs(
     for typeName: TokenSyntax,
     from cases: [EnumCaseInfo],
-    expansion: some CodableExpansion
+    expansion: some SerializationExpansion
 ) -> String {
     let casesWithAssociatedValues = cases.filter { $0.hasAssociatedValues }
     if casesWithAssociatedValues.isEmpty { return "" }
 
-    let includesDecode = expansion.type != .encodingOnly
+    let includesDeserialize = expansion.type != .serializationOnly
     let protocolName = expansion.fieldTypeProtocolName(forExpansionType: expansion.type)
 
     let perCaseFieldWrappers = casesWithAssociatedValues.map { enumCase -> String in
         let fieldsEnumName = "\(capitalizedCaseName(enumCase.name))Fields"
 
-        let decodeSection: String
-        if includesDecode {
+        let deserializeSection: String
+        if includesDeserialize {
             let varDeclarations = enumCase.associatedValues.map {
-                "var \($0.encodedName): \($0.typeName)?"
+                "var \($0.serializedName): \($0.typeName)?"
             }.joined(separator: "\n        ")
 
-            let decodeSwitchCases = enumCase.associatedValues.map {
-                "case .\($0.encodedName): \($0.encodedName) = try valueDecoder.decode(\($0.typeName).self)"
+            let deserializeSwitchCases = enumCase.associatedValues.map {
+                "case .\($0.serializedName): \($0.serializedName) = try valueDeserializer.deserialize(\($0.typeName).self)"
             }.joined(separator: "\n            ")
 
-            let guardLetNames = enumCase.associatedValues.map { "let \($0.encodedName)" }.joined(separator: ", ")
+            let guardLetNames = enumCase.associatedValues.map { "let \($0.serializedName)" }.joined(separator: ", ")
 
             let args = enumCase.associatedValues.map { param -> String in
                 if param.label != nil {
-                    return "\(param.encodedName): \(param.encodedName)"
+                    return "\(param.serializedName): \(param.serializedName)"
                 } else {
-                    return "\(param.encodedName)"
+                    return "\(param.serializedName)"
                 }
             }.joined(separator: ", ")
 
-            decodeSection = """
+            deserializeSection = """
 
 
-                static func decode(from decoder: inout \(expansion.structDecoderType)) throws(CodingError.Decoding) -> \(typeName) {
+                static func deserialize(from deserializer: inout \(expansion.structDeserializerType)) throws(DeserializationError) -> \(typeName) {
                     \(varDeclarations)
                     var _field: \(fieldsEnumName)?
-                    try decoder.decodeEachField { fieldDecoder throws(CodingError.Decoding) in
-                        _field = try fieldDecoder.decode(\(fieldsEnumName).self)
-                    } andValue: { valueDecoder throws(CodingError.Decoding) in
+                    try deserializer.deserializeEachField { fieldDeserializer throws(DeserializationError) in
+                        _field = try fieldDeserializer.deserialize(\(fieldsEnumName).self)
+                    } andValue: { valueDeserializer throws(DeserializationError) in
                         switch _field!.base {
-                        \(decodeSwitchCases)
+                        \(deserializeSwitchCases)
                         }
                     }
                     guard \(guardLetNames) else {
-                        throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                        throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
                     }
                     return .\(enumCase.name)(\(args))
                 }
             """
         } else {
-            decodeSection = ""
+            deserializeSection = ""
         }
 
-        if expansion.type.requiresCodingFieldLookup {
+        if expansion.type.requiresSerializationFieldLookup {
             return """
             struct \(fieldsEnumName): \(protocolName) {
-                var base: CodingFields.\(fieldsEnumName)
-                init(_ base: CodingFields.\(fieldsEnumName)) { self.base = base }
+                var base: Fields.\(fieldsEnumName)
+                init(_ base: Fields.\(fieldsEnumName)) { self.base = base }
 
                 @_transparent
                 var staticString: StaticString {
@@ -1455,21 +1474,21 @@ private func generatePerCaseFieldWrapperStructs(
                 }
 
                 @inline(__always)
-                static func field(for key: UTF8Span) throws(CodingError.Decoding) -> \(fieldsEnumName) {
-                    .init(try CodingFields.\(fieldsEnumName).field(for: key, comparator: UTF8SpanComparator(key)))
-                }\(decodeSection)
+                static func field(for key: UTF8Span) throws(DeserializationError) -> \(fieldsEnumName) {
+                    .init(try Fields.\(fieldsEnumName).field(for: key, comparator: UTF8SpanComparator(key)))
+                }\(deserializeSection)
             }
             """
         } else {
             return """
             struct \(fieldsEnumName): \(protocolName) {
-                var base: CodingFields.\(fieldsEnumName)
-                init(_ base: CodingFields.\(fieldsEnumName)) { self.base = base }
+                var base: Fields.\(fieldsEnumName)
+                init(_ base: Fields.\(fieldsEnumName)) { self.base = base }
 
                 @_transparent
                 var staticString: StaticString {
                     base.staticString
-                }\(decodeSection)
+                }\(deserializeSection)
             }
             """
         }
@@ -1477,7 +1496,7 @@ private func generatePerCaseFieldWrapperStructs(
     return perCaseFieldWrappers
 }
 
-// MARK: - Enum Encodable Extension Generation
+// MARK: - Enum Serializable Extension Generation
 
 /// Capitalizes the first character of a string for use as an enum name
 private func capitalizedCaseName(_ name: String) -> String {
@@ -1485,15 +1504,15 @@ private func capitalizedCaseName(_ name: String) -> String {
     return String(first).uppercased() + name.dropFirst()
 }
 
-func makeEnumEncodableExtension(
+func makeEnumSerializableExtension(
     for typeName: TokenSyntax,
     with cases: [EnumCaseInfo],
-    expansion: some CodableExpansion,
+    expansion: some SerializationExpansion,
     peerInfo: PeerMacroInfo
 ) -> ExtensionDeclSyntax? {
     let switchCases: String
     if cases.isEmpty {
-        // Empty enum - no cases to encode
+        // Empty enum - no cases to serialize
         switchCases = ""
     } else {
         switchCases = cases.map { enumCase -> String in
@@ -1501,26 +1520,26 @@ func makeEnumEncodableExtension(
                 let fieldRef = peerInfo.multiFormat
                     ? "\(expansion.fieldTypeName)(.\(enumCase.name))"
                     : "\(expansion.fieldTypeName).\(enumCase.name)"
-                return "case .\(enumCase.name): try encoder.encodeEnumCase(\(fieldRef))"
+                return "case .\(enumCase.name): try serializer.serializeEnumCase(\(fieldRef))"
             } else {
-                let bindings = enumCase.associatedValues.map { "let \($0.encodedName)" }.joined(separator: ", ")
+                let bindings = enumCase.associatedValues.map { "let \($0.serializedName)" }.joined(separator: ", ")
                 let fieldsEnumName = "\(expansion.fieldTypeName).\(capitalizedCaseName(enumCase.name))Fields"
                 let fieldRef = peerInfo.multiFormat
                     ? "\(expansion.fieldTypeName)(.\(enumCase.name))"
                     : "\(expansion.fieldTypeName).\(enumCase.name)"
 
-                let encodeStatements = enumCase.associatedValues.map {
+                let serializeStatements = enumCase.associatedValues.map {
                     if peerInfo.multiFormat {
-                        return "try valueEncoder.encode(field: \(fieldsEnumName)(.\($0.encodedName)), value: \($0.encodedName))"
+                        return "try valueSerializer.serialize(field: \(fieldsEnumName)(.\($0.serializedName)), value: \($0.serializedName))"
                     } else {
-                        return "try valueEncoder.encode(field: \(fieldsEnumName).\($0.encodedName), value: \($0.encodedName))"
+                        return "try valueSerializer.serialize(field: \(fieldsEnumName).\($0.serializedName), value: \($0.serializedName))"
                     }
                 }.joined(separator: "\n        ")
 
                 return """
                 case .\(enumCase.name)(\(bindings)):
-                    try encoder.encodeEnumCase(\(fieldRef), associatedValueCount: \(enumCase.associatedValues.count)) { valueEncoder throws(CodingError.Encoding) in
-                        \(encodeStatements)
+                    try serializer.serializeEnumCase(\(fieldRef), associatedValueCount: \(enumCase.associatedValues.count)) { valueSerializer throws(SerializationError) in
+                        \(serializeStatements)
                     }
                 """
             }
@@ -1540,8 +1559,8 @@ func makeEnumEncodableExtension(
 
     let accessLevelPrefix = expansion.accessLevel.inlineDeclPrefix
     let extensionDecl: DeclSyntax = """
-    extension \(typeName): \(raw: expansion.encodableProtocolName) {
-        \(raw: accessLevelPrefix)func encode(to encoder: inout \(raw: expansion.encoderType)) throws(CodingError.Encoding) {
+    extension \(typeName): \(raw: expansion.serializableProtocolName) {
+        \(raw: accessLevelPrefix)func serialize(to serializer: inout \(raw: expansion.serializerType)) throws(SerializationError) {
             \(raw: body)
         }
     }
@@ -1550,48 +1569,48 @@ func makeEnumEncodableExtension(
     return extensionDecl.as(ExtensionDeclSyntax.self)
 }
 
-// MARK: - Enum Decodable Extension Generation
+// MARK: - Enum Deserializable Extension Generation
 
-func makeEnumDecodableExtension(
+func makeEnumDeserializableExtension(
     for typeName: TokenSyntax,
     with cases: [EnumCaseInfo],
-    expansion: some CodableExpansion,
+    expansion: some SerializationExpansion,
     peerInfo: PeerMacroInfo
 ) -> [ExtensionDeclSyntax] {
-    // Generate the main decode method
+    // Generate the main deserialize method
     let accessLevelPrefix = expansion.accessLevel.inlineDeclPrefix
     let mainDecl: DeclSyntax
     if cases.isEmpty {
         mainDecl = """
-        extension \(typeName): \(raw: expansion.decodableProtocolName) {
-            \(raw: accessLevelPrefix)static func decode(from decoder: inout \(raw: expansion.decoderType)) throws(CodingError.Decoding) -> \(typeName) {
-                throw CodingError.dataCorrupted(debugDescription: "Cannot decode empty enum")
+        extension \(typeName): \(raw: expansion.deserializableProtocolName) {
+            \(raw: accessLevelPrefix)static func deserialize(from deserializer: inout \(raw: expansion.deserializerType)) throws(DeserializationError) -> \(typeName) {
+                throw DeserializationError.dataCorrupted(debugDescription: "Cannot deserialize empty enum")
             }
         }
         """
     } else {
-        let switchExpr = peerInfo.multiFormat ? "_codingField!.base" : "_codingField!"
+        let switchExpr = peerInfo.multiFormat ? "_serializationField!.base" : "_serializationField!"
 
-        // Cases with associated values delegate to per-case decode methods on nested field enums.
+        // Cases with associated values delegate to per-case deserialize methods on nested field enums.
         // Cases without associated values just return the case directly.
-        let caseDecodeStatements = cases.map { enumCase -> String in
+        let caseDeserializeStatements = cases.map { enumCase -> String in
             if enumCase.hasAssociatedValues {
                 let fieldsEnumName = "\(expansion.fieldTypeName).\(capitalizedCaseName(enumCase.name))Fields"
-                return "case .\(enumCase.name): try \(fieldsEnumName).decode(from: &valuesDecoder)"
+                return "case .\(enumCase.name): try \(fieldsEnumName).deserialize(from: &valuesDeserializer)"
             } else {
                 return "case .\(enumCase.name): .\(enumCase.name)"
             }
         }.joined(separator: "\n")
 
         mainDecl = """
-        extension \(typeName): \(raw: expansion.decodableProtocolName) {
-            \(raw: accessLevelPrefix)static func decode(from decoder: inout \(raw: expansion.decoderType)) throws(CodingError.Decoding) -> \(typeName) {
-                var _codingField: \(raw: expansion.fieldTypeName)?
-                return try decoder.decodeEnumCase { fieldDecoder throws(CodingError.Decoding) in
-                    _codingField = try fieldDecoder.decode(\(raw: expansion.fieldTypeName).self)
-                } associatedValues: { valuesDecoder throws(CodingError.Decoding) in
+        extension \(typeName): \(raw: expansion.deserializableProtocolName) {
+            \(raw: accessLevelPrefix)static func deserialize(from deserializer: inout \(raw: expansion.deserializerType)) throws(DeserializationError) -> \(typeName) {
+                var _serializationField: \(raw: expansion.fieldTypeName)?
+                return try deserializer.deserializeEnumCase { fieldDeserializer throws(DeserializationError) in
+                    _serializationField = try fieldDeserializer.deserialize(\(raw: expansion.fieldTypeName).self)
+                } associatedValues: { valuesDeserializer throws(DeserializationError) in
                     return switch \(raw: switchExpr) {
-                    \(raw: caseDecodeStatements)
+                    \(raw: caseDeserializeStatements)
                     }
                 }
             }

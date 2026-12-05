@@ -11,13 +11,13 @@
 //===----------------------------------------------------------------------===//
 
 
-import NewCodable
+import Serialization
 
 // MARK: - Catalog
 
-extension Catalog: CommonDecodable {
-    static func decode<D: CommonDecoder & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Catalog {
-        try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
+extension Catalog: CommonDeserializable {
+    static func deserialize<D: CommonDeserializer & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Catalog {
+        try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
             var areaNames: [String:String]?
             var audienceSubCategoryNames: [String:String]?
             var blockNames: [String:String]?
@@ -31,27 +31,27 @@ extension Catalog: CommonDecodable {
             var venueNames: [String:String]?
             
             var field: Field?
-            try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                field = try keyDecoder.decode(Field.self)
-            } andValue: { valueDecoder throws(CodingError.Decoding) in
+            try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                field = try keyDeserializer.deserialize(Field.self)
+            } andValue: { valueDeserializer throws(DeserializationError) in
                 switch field! {
-                case .areaNames: areaNames = try valueDecoder.decode([String:String].self)
-                case .audienceSubCategoryNames: audienceSubCategoryNames = try valueDecoder.decode([String:String].self)
-                case .blockNames: blockNames = try valueDecoder.decode([String:String].self)
-                case .events: events = try valueDecoder.decode([String:Event].self)
-                case .performances: performances = try valueDecoder.decode([Performance].self)
-                case .seatCategoryNames: seatCategoryNames = try valueDecoder.decode([String:String].self)
-                case .subTopicNames: subTopicNames = try valueDecoder.decode([String:String].self)
-                case .subjectNames: subjectNames = try valueDecoder.decode([String:String].self)
-                case .topicNames: topicNames = try valueDecoder.decode([String:String].self)
-                case .topicSubTopics: topicSubTopics = try valueDecoder.decode([String:[UInt64]].self)
-                case .venueNames: venueNames = try valueDecoder.decode([String:String].self)
+                case .areaNames: areaNames = try valueDeserializer.deserialize([String:String].self)
+                case .audienceSubCategoryNames: audienceSubCategoryNames = try valueDeserializer.deserialize([String:String].self)
+                case .blockNames: blockNames = try valueDeserializer.deserialize([String:String].self)
+                case .events: events = try valueDeserializer.deserialize([String:Event].self)
+                case .performances: performances = try valueDeserializer.deserialize([Performance].self)
+                case .seatCategoryNames: seatCategoryNames = try valueDeserializer.deserialize([String:String].self)
+                case .subTopicNames: subTopicNames = try valueDeserializer.deserialize([String:String].self)
+                case .subjectNames: subjectNames = try valueDeserializer.deserialize([String:String].self)
+                case .topicNames: topicNames = try valueDeserializer.deserialize([String:String].self)
+                case .topicSubTopics: topicSubTopics = try valueDeserializer.deserialize([String:[UInt64]].self)
+                case .venueNames: venueNames = try valueDeserializer.deserialize([String:String].self)
                 }
             }
             guard let areaNames, let audienceSubCategoryNames, let blockNames, let events, let performances,
                   let seatCategoryNames, let subTopicNames, let subjectNames, let topicNames,
                   let topicSubTopics, let venueNames else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return .init(areaNames: areaNames, audienceSubCategoryNames: audienceSubCategoryNames,
                         blockNames: blockNames, events: events, performances: performances,
@@ -62,29 +62,29 @@ extension Catalog: CommonDecodable {
     }
 }
 
-extension Catalog: CommonEncodable {
-    func encode(to encoder: inout some CommonEncoder & ~Copyable & ~Escapable) throws(CodingError.Encoding) {
-        try encoder.encodeStructFields(count: 11) { structEncoder throws(CodingError.Encoding) in
-            try structEncoder.encode(field: Field.areaNames, value: areaNames)
-            try structEncoder.encode(field: Field.audienceSubCategoryNames, value: audienceSubCategoryNames)
-            try structEncoder.encode(field: Field.blockNames, value: blockNames)
-            try structEncoder.encode(field: Field.events, value: events)
-            try structEncoder.encode(field: Field.performances, value: performances)
-            try structEncoder.encode(field: Field.seatCategoryNames, value: seatCategoryNames)
-            try structEncoder.encode(field: Field.subTopicNames, value: subTopicNames)
-            try structEncoder.encode(field: Field.subjectNames, value: subjectNames)
-            try structEncoder.encode(field: Field.topicNames, value: topicNames)
-            try structEncoder.encode(field: Field.topicSubTopics, value: topicSubTopics)
-            try structEncoder.encode(field: Field.venueNames, value: venueNames)
+extension Catalog: CommonSerializable {
+    func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
+        try serializer.serializeStructFields(count: 11) { structSerializer throws(SerializationError) in
+            try structSerializer.serialize(field: Field.areaNames, value: areaNames)
+            try structSerializer.serialize(field: Field.audienceSubCategoryNames, value: audienceSubCategoryNames)
+            try structSerializer.serialize(field: Field.blockNames, value: blockNames)
+            try structSerializer.serialize(field: Field.events, value: events)
+            try structSerializer.serialize(field: Field.performances, value: performances)
+            try structSerializer.serialize(field: Field.seatCategoryNames, value: seatCategoryNames)
+            try structSerializer.serialize(field: Field.subTopicNames, value: subTopicNames)
+            try structSerializer.serialize(field: Field.subjectNames, value: subjectNames)
+            try structSerializer.serialize(field: Field.topicNames, value: topicNames)
+            try structSerializer.serialize(field: Field.topicSubTopics, value: topicSubTopics)
+            try structSerializer.serialize(field: Field.venueNames, value: venueNames)
         }
     }
 }
 
 // MARK: - Event
 
-extension Catalog.Event: CommonDecodable {
-    static func decode<D: CommonDecoder & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-        try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
+extension Catalog.Event: CommonDeserializable {
+    static func deserialize<D: CommonDeserializer & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
             var description: String?
             var id: UInt64?
             var logo: String?
@@ -95,22 +95,22 @@ extension Catalog.Event: CommonDecodable {
             var topicIDs: [UInt64]?
             
             var field: Field?
-            try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                field = try keyDecoder.decode(Field.self)
-            } andValue: { valueDecoder throws(CodingError.Decoding) in
+            try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                field = try keyDeserializer.deserialize(Field.self)
+            } andValue: { valueDeserializer throws(DeserializationError) in
                 switch field! {
-                case .description: description = try valueDecoder.decode(String?.self)
-                case .id: id = try valueDecoder.decode(UInt64.self)
-                case .logo: logo = try valueDecoder.decode(String?.self)
-                case .name: name = try valueDecoder.decode(String?.self)
-                case .subTopicIds: subTopicIds = try valueDecoder.decode([UInt64].self)
-                case .subjectCode: subjectCode = try valueDecoder.decode(String?.self)
-                case .subtitle: subtitle = try valueDecoder.decode(String?.self)
-                case .topicIds: topicIDs = try valueDecoder.decode([UInt64]?.self)
+                case .description: description = try valueDeserializer.deserialize(String?.self)
+                case .id: id = try valueDeserializer.deserialize(UInt64.self)
+                case .logo: logo = try valueDeserializer.deserialize(String?.self)
+                case .name: name = try valueDeserializer.deserialize(String?.self)
+                case .subTopicIds: subTopicIds = try valueDeserializer.deserialize([UInt64].self)
+                case .subjectCode: subjectCode = try valueDeserializer.deserialize(String?.self)
+                case .subtitle: subtitle = try valueDeserializer.deserialize(String?.self)
+                case .topicIds: topicIDs = try valueDeserializer.deserialize([UInt64]?.self)
                 }
             }
             guard let id, let subTopicIds else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return .init(description: description, id: id, logo: logo, name: name,
                         subTopicIds: subTopicIds, subjectCode: subjectCode,
@@ -119,29 +119,29 @@ extension Catalog.Event: CommonDecodable {
     }
 }
 
-extension Catalog.Event: CommonEncodable {
-    func encode(to encoder: inout some CommonEncoder & ~Copyable & ~Escapable) throws(CodingError.Encoding) {
-        try encoder.encodeStructFields(count: 8) { structEncoder throws(CodingError.Encoding) in
-            try structEncoder.encode(field: Field.description, value: description)
-            try structEncoder.encode(field: Field.id, value: id)
-            try structEncoder.encode(field: Field.logo, value: logo)
-            try structEncoder.encode(field: Field.name, value: name)
-            try structEncoder.encode(field: Field.subTopicIds, value: subTopicIds)
-            try structEncoder.encode(field: Field.subjectCode, value: subjectCode)
-            try structEncoder.encode(field: Field.subtitle, value: subtitle)
-            try structEncoder.encode(field: Field.topicIds, value: topicIDs)
+extension Catalog.Event: CommonSerializable {
+    func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
+        try serializer.serializeStructFields(count: 8) { structSerializer throws(SerializationError) in
+            try structSerializer.serialize(field: Field.description, value: description)
+            try structSerializer.serialize(field: Field.id, value: id)
+            try structSerializer.serialize(field: Field.logo, value: logo)
+            try structSerializer.serialize(field: Field.name, value: name)
+            try structSerializer.serialize(field: Field.subTopicIds, value: subTopicIds)
+            try structSerializer.serialize(field: Field.subjectCode, value: subjectCode)
+            try structSerializer.serialize(field: Field.subtitle, value: subtitle)
+            try structSerializer.serialize(field: Field.topicIds, value: topicIDs)
         }
     }
 }
 
-extension Catalog.Event.Field: EncodingField {
+extension Catalog.Event.Field: SerializationField {
 }
 
 // MARK: - Performance
 
-extension Catalog.Performance: CommonDecodable {
-    static func decode<D: CommonDecoder & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-        try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
+extension Catalog.Performance: CommonDeserializable {
+    static func deserialize<D: CommonDeserializer & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
             var eventId: UInt64?
             var id: UInt64?
             var logo: String?
@@ -153,23 +153,23 @@ extension Catalog.Performance: CommonDecodable {
             var venueCode: String?
             
             var field: Field?
-            try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                field = try keyDecoder.decode(Field.self)
-            } andValue: { valueDecoder throws(CodingError.Decoding) in
+            try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                field = try keyDeserializer.deserialize(Field.self)
+            } andValue: { valueDeserializer throws(DeserializationError) in
                 switch field! {
-                case .eventId: eventId = try valueDecoder.decode(UInt64.self)
-                case .id: id = try valueDecoder.decode(UInt64.self)
-                case .logo: logo = try valueDecoder.decode(String?.self)
-                case .name: name = try valueDecoder.decode(String?.self)
-                case .prices: prices = try valueDecoder.decode([Price].self)
-                case .seatCategories: seatCategories = try valueDecoder.decode([SeatCategory].self)
-                case .seatMapImage: seatMapImage = try valueDecoder.decode(String?.self)
-                case .start: start = try valueDecoder.decode(UInt64.self)
-                case .venueCode: venueCode = try valueDecoder.decode(String.self)
+                case .eventId: eventId = try valueDeserializer.deserialize(UInt64.self)
+                case .id: id = try valueDeserializer.deserialize(UInt64.self)
+                case .logo: logo = try valueDeserializer.deserialize(String?.self)
+                case .name: name = try valueDeserializer.deserialize(String?.self)
+                case .prices: prices = try valueDeserializer.deserialize([Price].self)
+                case .seatCategories: seatCategories = try valueDeserializer.deserialize([SeatCategory].self)
+                case .seatMapImage: seatMapImage = try valueDeserializer.deserialize(String?.self)
+                case .start: start = try valueDeserializer.deserialize(UInt64.self)
+                case .venueCode: venueCode = try valueDeserializer.deserialize(String.self)
                 }
             }
             guard let eventId, let id, let prices, let seatCategories, let start, let venueCode else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return .init(eventId: eventId, id: id, logo: logo, name: name,
                         prices: prices, seatCategories: seatCategories,
@@ -178,121 +178,121 @@ extension Catalog.Performance: CommonDecodable {
     }
 }
 
-extension Catalog.Performance: CommonEncodable {
-    func encode(to encoder: inout some CommonEncoder & ~Copyable & ~Escapable) throws(CodingError.Encoding) {
-        try encoder.encodeStructFields(count: 9) { structEncoder throws(CodingError.Encoding) in
-            try structEncoder.encode(field: Field.eventId, value: eventId)
-            try structEncoder.encode(field: Field.id, value: id)
-            try structEncoder.encode(field: Field.logo, value: logo)
-            try structEncoder.encode(field: Field.name, value: name)
-            try structEncoder.encode(field: Field.prices, value: prices)
-            try structEncoder.encode(field: Field.seatCategories, value: seatCategories)
-            try structEncoder.encode(field: Field.seatMapImage, value: seatMapImage)
-            try structEncoder.encode(field: Field.start, value: start)
-            try structEncoder.encode(field: Field.venueCode, value: venueCode)
+extension Catalog.Performance: CommonSerializable {
+    func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
+        try serializer.serializeStructFields(count: 9) { structSerializer throws(SerializationError) in
+            try structSerializer.serialize(field: Field.eventId, value: eventId)
+            try structSerializer.serialize(field: Field.id, value: id)
+            try structSerializer.serialize(field: Field.logo, value: logo)
+            try structSerializer.serialize(field: Field.name, value: name)
+            try structSerializer.serialize(field: Field.prices, value: prices)
+            try structSerializer.serialize(field: Field.seatCategories, value: seatCategories)
+            try structSerializer.serialize(field: Field.seatMapImage, value: seatMapImage)
+            try structSerializer.serialize(field: Field.start, value: start)
+            try structSerializer.serialize(field: Field.venueCode, value: venueCode)
         }
     }
 }
 
-extension Catalog.Performance.Field: EncodingField {
+extension Catalog.Performance.Field: SerializationField {
 }
 
 // MARK: - SeatCategory
 
-extension Catalog.Performance.SeatCategory: CommonDecodable {
-    static func decode<D: CommonDecoder & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-        try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
+extension Catalog.Performance.SeatCategory: CommonDeserializable {
+    static func deserialize<D: CommonDeserializer & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
             var seatCategoryId: UInt64?
             var areas: [Catalog.Performance.SeatArea]?
             
             var field: Field?
-            try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                field = try keyDecoder.decode(Field.self)
-            } andValue: { valueDecoder throws(CodingError.Decoding) in
+            try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                field = try keyDeserializer.deserialize(Field.self)
+            } andValue: { valueDeserializer throws(DeserializationError) in
                 switch field! {
-                case .seatCategoryId: seatCategoryId = try valueDecoder.decode(UInt64.self)
-                case .areas: areas = try valueDecoder.decode([Catalog.Performance.SeatArea].self)
+                case .seatCategoryId: seatCategoryId = try valueDeserializer.deserialize(UInt64.self)
+                case .areas: areas = try valueDeserializer.deserialize([Catalog.Performance.SeatArea].self)
                 }
             }
             guard let seatCategoryId, let areas else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return .init(seatCategoryId: seatCategoryId, areas: areas)
         }
     }
 }
 
-extension Catalog.Performance.SeatCategory: CommonEncodable {
-    func encode(to encoder: inout some CommonEncoder & ~Copyable & ~Escapable) throws(CodingError.Encoding) {
-        try encoder.encodeStructFields(count: 2) { structEncoder throws(CodingError.Encoding) in
-            try structEncoder.encode(field: Field.seatCategoryId, value: seatCategoryId)
-            try structEncoder.encode(field: Field.areas, value: areas)
+extension Catalog.Performance.SeatCategory: CommonSerializable {
+    func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
+        try serializer.serializeStructFields(count: 2) { structSerializer throws(SerializationError) in
+            try structSerializer.serialize(field: Field.seatCategoryId, value: seatCategoryId)
+            try structSerializer.serialize(field: Field.areas, value: areas)
         }
     }
 }
 
-extension Catalog.Performance.SeatCategory.Field: EncodingField {
+extension Catalog.Performance.SeatCategory.Field: SerializationField {
 }
 
 // MARK: - SeatArea
 
-extension Catalog.Performance.SeatArea: CommonDecodable {
-    static func decode<D: CommonDecoder & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-        try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
+extension Catalog.Performance.SeatArea: CommonDeserializable {
+    static func deserialize<D: CommonDeserializer & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
             var areaId: UInt64?
             var blockIds: [UInt64]?
             
             var field: Field?
-            try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                field = try keyDecoder.decode(Field.self)
-            } andValue: { valueDecoder throws(CodingError.Decoding) in
+            try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                field = try keyDeserializer.deserialize(Field.self)
+            } andValue: { valueDeserializer throws(DeserializationError) in
                 switch field {
-                case .areaId: areaId = try valueDecoder.decode(UInt64.self)
-                case .blockIds: blockIds = try valueDecoder.decode([UInt64].self)
+                case .areaId: areaId = try valueDeserializer.deserialize(UInt64.self)
+                case .blockIds: blockIds = try valueDeserializer.deserialize([UInt64].self)
                 default: break
                 }
             }
             guard let areaId, let blockIds else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return .init(areaId: areaId, blockIds: blockIds)
         }
     }
 }
 
-extension Catalog.Performance.SeatArea: CommonEncodable {
-    func encode(to encoder: inout some CommonEncoder & ~Copyable & ~Escapable) throws(CodingError.Encoding) {
-        try encoder.encodeStructFields(count: 2) { structEncoder throws(CodingError.Encoding) in
-            try structEncoder.encode(field: Field.areaId, value: areaId)
-            try structEncoder.encode(field: Field.blockIds, value: blockIds)
+extension Catalog.Performance.SeatArea: CommonSerializable {
+    func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
+        try serializer.serializeStructFields(count: 2) { structSerializer throws(SerializationError) in
+            try structSerializer.serialize(field: Field.areaId, value: areaId)
+            try structSerializer.serialize(field: Field.blockIds, value: blockIds)
         }
     }
 }
 
-extension Catalog.Performance.SeatArea.Field: EncodingField {
+extension Catalog.Performance.SeatArea.Field: SerializationField {
 }
 
 // MARK: - Price
 
-extension Catalog.Performance.Price: CommonDecodable {
-    static func decode<D: CommonDecoder & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-        try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
+extension Catalog.Performance.Price: CommonDeserializable {
+    static func deserialize<D: CommonDeserializer & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
             var amount: UInt32?
             var audienceSubCategoryId: UInt32?
             var seatCategoryId: UInt32?
             
             var field: Field?
-            try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                field = try keyDecoder.decode(Field.self)
-            } andValue: { valueDecoder throws(CodingError.Decoding) in
+            try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                field = try keyDeserializer.deserialize(Field.self)
+            } andValue: { valueDeserializer throws(DeserializationError) in
                 switch field! {
-                case .amount: amount = try valueDecoder.decode(UInt32.self)
-                case .audienceSubCategoryId: audienceSubCategoryId = try valueDecoder.decode(UInt32.self)
-                case .seatCategoryId: seatCategoryId = try valueDecoder.decode(UInt32.self)
+                case .amount: amount = try valueDeserializer.deserialize(UInt32.self)
+                case .audienceSubCategoryId: audienceSubCategoryId = try valueDeserializer.deserialize(UInt32.self)
+                case .seatCategoryId: seatCategoryId = try valueDeserializer.deserialize(UInt32.self)
                 }
             }
             guard let amount, let audienceSubCategoryId, let seatCategoryId else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return .init(amount: amount, audienceSubCategoryId: audienceSubCategoryId,
                         seatCategoryId: seatCategoryId)
@@ -300,15 +300,15 @@ extension Catalog.Performance.Price: CommonDecodable {
     }
 }
 
-extension Catalog.Performance.Price: CommonEncodable {
-    func encode(to encoder: inout some CommonEncoder & ~Copyable & ~Escapable) throws(CodingError.Encoding) {
-        try encoder.encodeStructFields(count: 3) { structEncoder throws(CodingError.Encoding) in
-            try structEncoder.encode(field: Field.amount, value: amount)
-            try structEncoder.encode(field: Field.audienceSubCategoryId, value: audienceSubCategoryId)
-            try structEncoder.encode(field: Field.seatCategoryId, value: seatCategoryId)
+extension Catalog.Performance.Price: CommonSerializable {
+    func serialize(to serializer: inout some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
+        try serializer.serializeStructFields(count: 3) { structSerializer throws(SerializationError) in
+            try structSerializer.serialize(field: Field.amount, value: amount)
+            try structSerializer.serialize(field: Field.audienceSubCategoryId, value: audienceSubCategoryId)
+            try structSerializer.serialize(field: Field.seatCategoryId, value: seatCategoryId)
         }
     }
 }
 
-extension Catalog.Performance.Price.Field: EncodingField {
+extension Catalog.Performance.Price.Field: SerializationField {
 }

@@ -25,7 +25,8 @@ import ucrt
 @preconcurrency import WASILibc
 #endif
 
-import NewCodable
+import Serialization
+import SerializationJSON
 
 public struct Indices {
     let _0: UInt8
@@ -47,18 +48,18 @@ extension Indices: Encodable, Decodable {
     }
 }
 
-extension Indices: JSONEncodable {
-    public func encode(to encoder: inout JSONDirectEncoder) throws(CodingError.Encoding) {
-        try encoder.encodeArray(elementCount: 2) { arrayEncoder throws(CodingError.Encoding) in
-            try arrayEncoder.encode(_0)
-            try arrayEncoder.encode(_1)
+extension Indices: JSONSerializable {
+    public func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {
+        try serializer.serializeArray(elementCount: 2) { arraySerializer throws(SerializationError) in
+            try arraySerializer.serialize(_0)
+            try arraySerializer.serialize(_1)
         }
     }
 }
 
-extension Indices: JSONDecodable {
-    public static func decode(from decoder: inout some JSONDecoderProtocol & ~Escapable) throws(CodingError.Decoding) -> Self {
-        let arr = try decoder.decode(InlineArray<2, UInt8>.self)
+extension Indices: JSONDeserializable {
+    public static func deserialize(from deserializer: inout some JSONDeserializerProtocol & ~Escapable) throws(DeserializationError) -> Self {
+        let arr = try deserializer.deserialize(InlineArray<2, UInt8>.self)
         return .init(_0: arr[0], _1: arr[1])
     }
 }
@@ -72,7 +73,7 @@ extension IntString: Codable {
         let container = try decoder.singleValueContainer()
         let string = try container.decode(String.self)
         guard let i = T(string) else {
-            throw CodingError.dataCorrupted(debugDescription: "Bad integer string")
+            throw DeserializationError.dataCorrupted(debugDescription: "Bad integer string")
         }
         self.integer = i
     }
@@ -83,11 +84,11 @@ extension IntString: Codable {
     }
 }
 
-extension IntString: JSONDecodable {
-    struct JSONVisitor: DecodingStringVisitor {
-        typealias DecodedValue = IntString
+extension IntString: JSONDeserializable {
+    struct JSONVisitor: DeserializationStringVisitor {
+        typealias DeserializedValue = IntString
         
-        func visitUTF8Bytes(_ buffer: UTF8Span) throws(CodingError.Decoding) -> DecodedValue {
+        func visitUTF8Bytes(_ buffer: UTF8Span) throws(DeserializationError) -> DeserializedValue {
             buffer.span.withUnsafeBytes {
                 var end: UnsafeMutablePointer<CChar>? = UnsafeMutablePointer(mutating: $0.baseAddress!.assumingMemoryBound(to: CChar.self) + $0.count)
                 return .init(integer: T(strtol($0.baseAddress!, &end, 10)))
@@ -95,19 +96,19 @@ extension IntString: JSONDecodable {
         }
     }
     
-//    @_specialize(where D == JSONParserDecoder, T == ShortId)
-//    @_specialize(where D == JSONParserDecoder, T == LongId)
-//    @_specialize(where D == JSONPrimitiveDecoder, T == ShortId)
-//    @_specialize(where D == JSONPrimitiveDecoder, T == LongId)
-    static func decode<D: JSONDecoderProtocol & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-        try decoder.decodeString(JSONVisitor())
+//    @_specialize(where D == JSONParserDeserializer, T == ShortId)
+//    @_specialize(where D == JSONParserDeserializer, T == LongId)
+//    @_specialize(where D == JSONPrimitiveDeserializer, T == ShortId)
+//    @_specialize(where D == JSONPrimitiveDeserializer, T == LongId)
+    static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        try deserializer.deserializeString(JSONVisitor())
     }
 }
 
-extension IntString: JSONEncodable {
-    func encode(to encoder: inout JSONDirectEncoder) throws(CodingError.Encoding) {
-        try integer.withDecimalDescriptionSpan { span throws(CodingError.Encoding) in
-            try encoder.encodeString(UTF8Span(unchecked: span, isKnownASCII: true))
+extension IntString: JSONSerializable {
+    func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {
+        try integer.withDecimalDescriptionSpan { span throws(SerializationError) in
+            try serializer.serializeString(UTF8Span(unchecked: span, isKnownASCII: true))
         }
     }
 }
@@ -122,8 +123,8 @@ struct Twitter: Decodable, Encodable {
     }
 }
 
-extension Twitter: JSONDecodable {
-    enum Field: Int, JSONOptimizedCodingField {
+extension Twitter: JSONDeserializable {
+    enum Field: Int, JSONOptimizedSerializationField, JSONOptimizedDeserializationField {
         case statuses
         case search_metadata
         
@@ -135,43 +136,43 @@ extension Twitter: JSONDecodable {
             }
         }
         
-        static func field(for key: UTF8Span) throws(CodingError.Decoding) -> Field {
+        static func field(for key: UTF8Span) throws(DeserializationError) -> Field {
             switch UTF8SpanComparator(key) {
             case "statuses": .statuses
             case "search_metadata": .search_metadata
-            default: throw CodingError.unknownKey(key)
+            default: throw DeserializationError.unknownKey(key)
             }
         }
     }
     
-    //    @_specialize(where D == JSONParserDecoder)
-    //    @_specialize(where D == JSONPrimitiveDecoder)
-    static func decode<D: JSONDecoderProtocol & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Twitter {
-        try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
+    //    @_specialize(where D == JSONParserDeserializer)
+    //    @_specialize(where D == JSONPrimitiveDeserializer)
+    static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Twitter {
+        try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
             var statuses: [Status]?
             var search_metadata: SearchMetadata?
             var field: Field?
-            try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                field = try keyDecoder.decode(Field.self)
-            } andValue: { valueDecoder throws(CodingError.Decoding) in
+            try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                field = try keyDeserializer.deserialize(Field.self)
+            } andValue: { valueDeserializer throws(DeserializationError) in
                 switch field! {
-                case .statuses: statuses = try valueDecoder.decode([Status].self)
-                case .search_metadata: search_metadata = try valueDecoder.decode(SearchMetadata.self)
+                case .statuses: statuses = try valueDeserializer.deserialize([Status].self)
+                case .search_metadata: search_metadata = try valueDeserializer.deserialize(SearchMetadata.self)
                 }
             }
             guard let statuses, let search_metadata else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return Twitter(statuses: statuses, search_metadata: search_metadata)
         }
     }
 }
 
-extension Twitter: JSONEncodable {
-    func encode(to encoder: inout JSONDirectEncoder) throws(CodingError.Encoding) {
-        try encoder.encodeDictionary { dictEncoder throws(CodingError.Encoding) in
-            try dictEncoder.encode(field: Field.statuses, value: statuses)
-            try dictEncoder.encode(field: Field.search_metadata, value: search_metadata)
+extension Twitter: JSONSerializable {
+    func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {
+        try serializer.serializeDictionary { dictSerializer throws(SerializationError) in
+            try dictSerializer.serialize(field: Field.statuses, value: statuses)
+            try dictSerializer.serialize(field: Field.search_metadata, value: search_metadata)
         }
     }
 }
@@ -232,8 +233,8 @@ final class Status: Decodable, Encodable {
     }
 }
 
-extension Status: JSONDecodable {
-    enum Field: Int, JSONOptimizedCodingField {
+extension Status: JSONDeserializable {
+    enum Field: Int, JSONOptimizedSerializationField, JSONOptimizedDeserializationField {
         case metadata
         case created_at
         case id
@@ -285,7 +286,7 @@ extension Status: JSONDecodable {
             }
         }
         
-        static func field(for key: UTF8Span) throws(CodingError.Decoding) -> Field {
+        static func field(for key: UTF8Span) throws(DeserializationError) -> Field {
             return switch UTF8SpanComparator(key) {
             case "metadata": .metadata
             case "created_at": .created_at
@@ -313,15 +314,15 @@ extension Status: JSONDecodable {
         }
     }
     
-    static func decode<D: JSONDecoderProtocol & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Status {
-        if D.self == JSONParserDecoder.self {
-            var parserDecoder = decoder as! JSONParserDecoder
-            let result = try decode(from: &parserDecoder)
-            decoder = parserDecoder as! D
+    static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Status {
+        if D.self == JSONParserDeserializer.self {
+            var parserDeserializer = deserializer as! JSONParserDeserializer
+            let result = try deserialize(from: &parserDeserializer)
+            deserializer = parserDeserializer as! D
             return result
         }
         
-        return try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
+        return try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
             var metadata: Metadata?
             var created_at: String?
             var id: LongId?
@@ -345,59 +346,59 @@ extension Status: JSONDecodable {
             var lang: LanguageCode?
             
             var field: Field = .unknown
-            try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                field = try keyDecoder.decode(Field.self)
-            } andValue: { valueDecoder throws(CodingError.Decoding) in
+            try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                field = try keyDeserializer.deserialize(Field.self)
+            } andValue: { valueDeserializer throws(DeserializationError) in
                 switch field {
                 case .metadata:
-                    metadata = try valueDecoder.decode(Metadata.self)
+                    metadata = try valueDeserializer.deserialize(Metadata.self)
                 case .created_at:
-                    created_at = try valueDecoder.decode(String.self)
+                    created_at = try valueDeserializer.deserialize(String.self)
                 case .id:
-                    id = try valueDecoder.decode(LongId.self)
+                    id = try valueDeserializer.deserialize(LongId.self)
                 case .id_str:
-                    id_str = try valueDecoder.decode(IntString<LongId>.self)
+                    id_str = try valueDeserializer.deserialize(IntString<LongId>.self)
                 case .text:
-                    text = try valueDecoder.decode(String.self)
+                    text = try valueDeserializer.deserialize(String.self)
                 case .source:
-                    source = try valueDecoder.decode(String.self)
+                    source = try valueDeserializer.deserialize(String.self)
                 case .truncated:
-                    truncated = try valueDecoder.decode(Bool.self)
+                    truncated = try valueDeserializer.deserialize(Bool.self)
                 case .in_reply_to_status_id:
-                    in_reply_to_status_id = try valueDecoder.decode(LongId?.self)
+                    in_reply_to_status_id = try valueDeserializer.deserialize(LongId?.self)
                 case .in_reply_to_status_id_str:
-                    in_reply_to_status_id_str = try valueDecoder.decode(IntString<LongId>?.self)
+                    in_reply_to_status_id_str = try valueDeserializer.deserialize(IntString<LongId>?.self)
                 case .in_reply_to_user_id:
-                    in_reply_to_user_id = try valueDecoder.decode(ShortId?.self)
+                    in_reply_to_user_id = try valueDeserializer.deserialize(ShortId?.self)
                 case .in_reply_to_user_id_str:
-                    in_reply_to_user_id_str = try valueDecoder.decode(IntString<ShortId>?.self)
+                    in_reply_to_user_id_str = try valueDeserializer.deserialize(IntString<ShortId>?.self)
                 case .in_reply_to_screen_name:
-                    in_reply_to_screen_name = try valueDecoder.decode(String?.self)
+                    in_reply_to_screen_name = try valueDeserializer.deserialize(String?.self)
                 case .user:
-                    user = try valueDecoder.decode(User?.self)
+                    user = try valueDeserializer.deserialize(User?.self)
                 case .retweeted_status:
-                    retweeted_status = try valueDecoder.decode(Status?.self)
+                    retweeted_status = try valueDeserializer.deserialize(Status?.self)
                 case .retweet_count:
-                    retweet_count = try valueDecoder.decode(UInt32.self)
+                    retweet_count = try valueDeserializer.deserialize(UInt32.self)
                 case .favorite_count:
-                    favorite_count = try valueDecoder.decode(UInt32.self)
+                    favorite_count = try valueDeserializer.deserialize(UInt32.self)
                 case .entities:
-                    entities = try valueDecoder.decode(StatusEntities.self)
+                    entities = try valueDeserializer.deserialize(StatusEntities.self)
                 case .favorited:
-                    favorited = try valueDecoder.decode(Bool.self)
+                    favorited = try valueDeserializer.deserialize(Bool.self)
                 case .retweeted:
-                    retweeted = try valueDecoder.decode(Bool.self)
+                    retweeted = try valueDeserializer.deserialize(Bool.self)
                 case .possibly_sensitive:
-                    possibly_sensitive = try valueDecoder.decode(Bool?.self)
+                    possibly_sensitive = try valueDeserializer.deserialize(Bool?.self)
                 case .lang:
-                    lang = try valueDecoder.decode(LanguageCode.self)
+                    lang = try valueDeserializer.deserialize(LanguageCode.self)
                 default:
                     //                        print("Unknown key: \(key)")
                     break
                 }
             }
             guard let id, let id_str, let lang, let text, let source, let metadata, let user, let created_at, let retweet_count, let favorite_count, let entities, let truncated, let favorited, let retweeted else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return Status(metadata: metadata, created_at: created_at, id: id, id_str: id_str, text: text, source: source, truncated: truncated, in_reply_to_status_id: in_reply_to_status_id, in_reply_to_status_id_str: in_reply_to_status_id_str, in_reply_to_user_id: in_reply_to_user_id, in_reply_to_user_id_str: in_reply_to_user_id_str, in_reply_to_screen_name: in_reply_to_screen_name, user: user, retweeted_status: retweeted_status, retweet_count: retweet_count, favorite_count: favorite_count, entities: entities, favorited: favorited, retweeted: retweeted, possibly_sensitive: possibly_sensitive, lang: lang)
         }
@@ -428,10 +429,10 @@ extension Status: JSONDecodable {
         var lang: LanguageCode?
         
         @inline(__always)
-        @_lifetime(copy structDecoder)
-        init(structDecoder: JSONParserDecoder.StructDecoder) { }
+        @_lifetime(copy structDeserializer)
+        init(structDeserializer: JSONParserDeserializer.StructDeserializer) { }
         
-        enum ExtraFields: Int, JSONOptimizedDecodingField {
+        enum ExtraFields: Int, JSONOptimizedDeserializationField {
             case geo
             case coordinates
             case place
@@ -460,10 +461,10 @@ extension Status: JSONDecodable {
             }
         }
         
-        struct NullMatcher: JSONDecodable {
-            static func decode<D: JSONDecoderProtocol & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-                guard try decoder.decodeNil() else {
-                    throw CodingError.dataCorrupted(debugDescription: "Expected null")
+        struct NullMatcher: JSONDeserializable {
+            static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+                guard try deserializer.deserializeNil() else {
+                    throw DeserializationError.dataCorrupted(debugDescription: "Expected null")
                 }
                 return .init()
             }
@@ -471,90 +472,90 @@ extension Status: JSONDecodable {
         
         @inline(__always)
         @_lifetime(self: copy self)
-        mutating func tryExpectedOrder(using structDecoder: inout JSONParserDecoder.StructDecoder) throws(CodingError.Decoding) {
+        mutating func tryExpectedOrder(using structDeserializer: inout JSONParserDeserializer.StructDeserializer) throws(DeserializationError) {
             var inOrder = true
-            try structDecoder.decodeExpectedOrderField(Field.metadata, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.metadata = Exclusive(try vd.decode(Metadata.self)) }
-            try structDecoder.decodeExpectedOrderField(Field.created_at, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.created_at = Exclusive(try vd.decode(String.self)) }
-            try structDecoder.decodeExpectedOrderField(Field.id, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.id = try vd.decode(LongId.self) }
-            try structDecoder.decodeExpectedOrderField(Field.id_str, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.id_str = try vd.decode(IntString<LongId>.self) }
-            try structDecoder.decodeExpectedOrderField(Field.text, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.text = Exclusive(try vd.decode(String.self)) }
-            try structDecoder.decodeExpectedOrderField(Field.source, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.source = Exclusive(try vd.decode(String.self)) }
-            try structDecoder.decodeExpectedOrderField(Field.truncated, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.truncated = try vd.decode(Bool.self) }
-            try structDecoder.decodeExpectedOrderField(Field.in_reply_to_status_id, inOrder: &inOrder, required: false) { vd throws(CodingError.Decoding) in self.in_reply_to_status_id = try vd.decode(LongId?.self) }
-            try structDecoder.decodeExpectedOrderField(Field.in_reply_to_status_id_str, inOrder: &inOrder, required: false) { vd throws(CodingError.Decoding) in self.in_reply_to_status_id_str = try vd.decode(IntString<LongId>?.self) }
-            try structDecoder.decodeExpectedOrderField(Field.in_reply_to_user_id, inOrder: &inOrder, required: false) { vd throws(CodingError.Decoding) in self.in_reply_to_user_id = try vd.decode(ShortId?.self) }
-            try structDecoder.decodeExpectedOrderField(Field.in_reply_to_user_id_str, inOrder: &inOrder, required: false) { vd throws(CodingError.Decoding) in self.in_reply_to_user_id_str = try vd.decode(IntString<ShortId>?.self) }
-            try structDecoder.decodeExpectedOrderField(Field.in_reply_to_screen_name, inOrder: &inOrder, required: false) { vd throws(CodingError.Decoding) in self.in_reply_to_screen_name = try vd.decode(String?.self).exclusive() }
-            try structDecoder.decodeExpectedOrderField(Field.user, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.user = try vd.decode(User?.self).exclusive() }
-            try structDecoder.decodeExpectedOrderField(ExtraFields.geo, inOrder: &inOrder) { vd throws(CodingError.Decoding) in _ = try vd.decode(NullMatcher.self) }
-            try structDecoder.decodeExpectedOrderField(ExtraFields.coordinates, inOrder: &inOrder) { vd throws(CodingError.Decoding) in _ = try vd.decode(NullMatcher.self) }
-            try structDecoder.decodeExpectedOrderField(ExtraFields.place, inOrder: &inOrder) { vd throws(CodingError.Decoding) in _ = try vd.decode(NullMatcher.self) }
-            try structDecoder.decodeExpectedOrderField(ExtraFields.contributors, inOrder: &inOrder) { vd throws(CodingError.Decoding) in _ = try vd.decode(NullMatcher.self) }
-            try structDecoder.decodeExpectedOrderField(Field.retweeted_status, inOrder: &inOrder, required: false) { vd throws(CodingError.Decoding) in self.retweeted_status = try vd.decode(Status?.self).exclusive() }
-            try structDecoder.decodeExpectedOrderField(Field.retweet_count, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.retweet_count = try vd.decode(UInt32.self) }
-            try structDecoder.decodeExpectedOrderField(Field.favorite_count, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.favorite_count = try vd.decode(UInt32.self) }
-            try structDecoder.decodeExpectedOrderField(Field.entities, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.entities = Exclusive(try vd.decode(StatusEntities.self)) }
-            try structDecoder.decodeExpectedOrderField(Field.favorited, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.favorited = try vd.decode(Bool.self) }
-            try structDecoder.decodeExpectedOrderField(Field.retweeted, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.retweeted = try vd.decode(Bool.self) }
-            try structDecoder.decodeExpectedOrderField(Field.possibly_sensitive, inOrder: &inOrder, required: false) { vd throws(CodingError.Decoding) in self.possibly_sensitive = try vd.decode(Bool?.self) }
-            try structDecoder.decodeExpectedOrderField(Field.lang, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.lang = try vd.decode(LanguageCode.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.metadata, inOrder: &inOrder) { vd throws(DeserializationError) in self.metadata = Exclusive(try vd.deserialize(Metadata.self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.created_at, inOrder: &inOrder) { vd throws(DeserializationError) in self.created_at = Exclusive(try vd.deserialize(String.self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.id, inOrder: &inOrder) { vd throws(DeserializationError) in self.id = try vd.deserialize(LongId.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.id_str, inOrder: &inOrder) { vd throws(DeserializationError) in self.id_str = try vd.deserialize(IntString<LongId>.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.text, inOrder: &inOrder) { vd throws(DeserializationError) in self.text = Exclusive(try vd.deserialize(String.self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.source, inOrder: &inOrder) { vd throws(DeserializationError) in self.source = Exclusive(try vd.deserialize(String.self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.truncated, inOrder: &inOrder) { vd throws(DeserializationError) in self.truncated = try vd.deserialize(Bool.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.in_reply_to_status_id, inOrder: &inOrder, required: false) { vd throws(DeserializationError) in self.in_reply_to_status_id = try vd.deserialize(LongId?.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.in_reply_to_status_id_str, inOrder: &inOrder, required: false) { vd throws(DeserializationError) in self.in_reply_to_status_id_str = try vd.deserialize(IntString<LongId>?.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.in_reply_to_user_id, inOrder: &inOrder, required: false) { vd throws(DeserializationError) in self.in_reply_to_user_id = try vd.deserialize(ShortId?.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.in_reply_to_user_id_str, inOrder: &inOrder, required: false) { vd throws(DeserializationError) in self.in_reply_to_user_id_str = try vd.deserialize(IntString<ShortId>?.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.in_reply_to_screen_name, inOrder: &inOrder, required: false) { vd throws(DeserializationError) in self.in_reply_to_screen_name = try vd.deserialize(String?.self).exclusive() }
+            try structDeserializer.deserializeExpectedOrderField(Field.user, inOrder: &inOrder) { vd throws(DeserializationError) in self.user = try vd.deserialize(User?.self).exclusive() }
+            try structDeserializer.deserializeExpectedOrderField(ExtraFields.geo, inOrder: &inOrder) { vd throws(DeserializationError) in _ = try vd.deserialize(NullMatcher.self) }
+            try structDeserializer.deserializeExpectedOrderField(ExtraFields.coordinates, inOrder: &inOrder) { vd throws(DeserializationError) in _ = try vd.deserialize(NullMatcher.self) }
+            try structDeserializer.deserializeExpectedOrderField(ExtraFields.place, inOrder: &inOrder) { vd throws(DeserializationError) in _ = try vd.deserialize(NullMatcher.self) }
+            try structDeserializer.deserializeExpectedOrderField(ExtraFields.contributors, inOrder: &inOrder) { vd throws(DeserializationError) in _ = try vd.deserialize(NullMatcher.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.retweeted_status, inOrder: &inOrder, required: false) { vd throws(DeserializationError) in self.retweeted_status = try vd.deserialize(Status?.self).exclusive() }
+            try structDeserializer.deserializeExpectedOrderField(Field.retweet_count, inOrder: &inOrder) { vd throws(DeserializationError) in self.retweet_count = try vd.deserialize(UInt32.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.favorite_count, inOrder: &inOrder) { vd throws(DeserializationError) in self.favorite_count = try vd.deserialize(UInt32.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.entities, inOrder: &inOrder) { vd throws(DeserializationError) in self.entities = Exclusive(try vd.deserialize(StatusEntities.self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.favorited, inOrder: &inOrder) { vd throws(DeserializationError) in self.favorited = try vd.deserialize(Bool.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.retweeted, inOrder: &inOrder) { vd throws(DeserializationError) in self.retweeted = try vd.deserialize(Bool.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.possibly_sensitive, inOrder: &inOrder, required: false) { vd throws(DeserializationError) in self.possibly_sensitive = try vd.deserialize(Bool?.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.lang, inOrder: &inOrder) { vd throws(DeserializationError) in self.lang = try vd.deserialize(LanguageCode.self) }
             
             if !inOrder {
                 var field: Field = .unknown
-                try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                    field = try keyDecoder.decode(Field.self)
-                } andValue: { valueDecoder throws(CodingError.Decoding) in
-                    _ = try self.accept(field: field, decoder: &valueDecoder)
+                try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                    field = try keyDeserializer.deserialize(Field.self)
+                } andValue: { valueDeserializer throws(DeserializationError) in
+                    _ = try self.accept(field: field, deserializer: &valueDeserializer)
                 }
             }
         }
         
         @inline(never)
         @_lifetime(self: copy self)
-        mutating func accept(field: Field, decoder valueDecoder: inout JSONParserDecoder) throws(CodingError.Decoding) -> Bool {
+        mutating func accept(field: Field, deserializer valueDeserializer: inout JSONParserDeserializer) throws(DeserializationError) -> Bool {
             switch field {
             case .metadata:
-                metadata = Exclusive(try valueDecoder.decode(Metadata.self))
+                metadata = Exclusive(try valueDeserializer.deserialize(Metadata.self))
             case .created_at:
-                created_at = Exclusive(try valueDecoder.decode(String.self))
+                created_at = Exclusive(try valueDeserializer.deserialize(String.self))
             case .id:
-                id = try valueDecoder.decode(LongId.self)
+                id = try valueDeserializer.deserialize(LongId.self)
             case .id_str:
-                id_str = try valueDecoder.decode(IntString<LongId>.self)
+                id_str = try valueDeserializer.deserialize(IntString<LongId>.self)
             case .text:
-                text = Exclusive(try valueDecoder.decode(String.self))
+                text = Exclusive(try valueDeserializer.deserialize(String.self))
             case .source:
-                source = Exclusive(try valueDecoder.decode(String.self))
+                source = Exclusive(try valueDeserializer.deserialize(String.self))
             case .truncated:
-                truncated = try valueDecoder.decode(Bool.self)
+                truncated = try valueDeserializer.deserialize(Bool.self)
             case .in_reply_to_status_id:
-                in_reply_to_status_id = try valueDecoder.decode(LongId?.self)
+                in_reply_to_status_id = try valueDeserializer.deserialize(LongId?.self)
             case .in_reply_to_status_id_str:
-                in_reply_to_status_id_str = try valueDecoder.decode(IntString<LongId>?.self)
+                in_reply_to_status_id_str = try valueDeserializer.deserialize(IntString<LongId>?.self)
             case .in_reply_to_user_id:
-                in_reply_to_user_id = try valueDecoder.decode(ShortId?.self)
+                in_reply_to_user_id = try valueDeserializer.deserialize(ShortId?.self)
             case .in_reply_to_user_id_str:
-                in_reply_to_user_id_str = try valueDecoder.decode(IntString<ShortId>?.self)
+                in_reply_to_user_id_str = try valueDeserializer.deserialize(IntString<ShortId>?.self)
             case .in_reply_to_screen_name:
-                in_reply_to_screen_name = try valueDecoder.decode(String?.self).exclusive()
+                in_reply_to_screen_name = try valueDeserializer.deserialize(String?.self).exclusive()
             case .user:
-                user = try valueDecoder.decode(User?.self).exclusive()
+                user = try valueDeserializer.deserialize(User?.self).exclusive()
             case .retweeted_status:
-                retweeted_status = try valueDecoder.decode(Status?.self).exclusive()
+                retweeted_status = try valueDeserializer.deserialize(Status?.self).exclusive()
             case .retweet_count:
-                retweet_count = try valueDecoder.decode(UInt32.self)
+                retweet_count = try valueDeserializer.deserialize(UInt32.self)
             case .favorite_count:
-                favorite_count = try valueDecoder.decode(UInt32.self)
+                favorite_count = try valueDeserializer.deserialize(UInt32.self)
             case .entities:
-                entities = Exclusive(try valueDecoder.decode(StatusEntities.self))
+                entities = Exclusive(try valueDeserializer.deserialize(StatusEntities.self))
             case .favorited:
-                favorited = try valueDecoder.decode(Bool.self)
+                favorited = try valueDeserializer.deserialize(Bool.self)
             case .retweeted:
-                retweeted = try valueDecoder.decode(Bool.self)
+                retweeted = try valueDeserializer.deserialize(Bool.self)
             case .possibly_sensitive:
-                possibly_sensitive = try valueDecoder.decode(Bool?.self)
+                possibly_sensitive = try valueDeserializer.deserialize(Bool?.self)
             case .lang:
-                lang = try valueDecoder.decode(LanguageCode.self)
+                lang = try valueDeserializer.deserialize(LanguageCode.self)
             default:
                 //                        print("Unknown key: \(key)")
                 return false
@@ -562,61 +563,61 @@ extension Status: JSONDecodable {
             return true
         }
         
-        consuming func build() throws(CodingError.Decoding) -> Status {
+        consuming func build() throws(DeserializationError) -> Status {
             guard let id, let id_str, let lang, let text, let source, let metadata, let user, let created_at, let retweet_count, let favorite_count, let entities, let truncated, let favorited, let retweeted else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return Status(metadata: metadata.take(), created_at: created_at.take(), id: id, id_str: id_str, text: text.take(), source: source.take(), truncated: truncated, in_reply_to_status_id: in_reply_to_status_id, in_reply_to_status_id_str: in_reply_to_status_id_str, in_reply_to_user_id: in_reply_to_user_id, in_reply_to_user_id_str: in_reply_to_user_id_str, in_reply_to_screen_name: in_reply_to_screen_name?.take(), user: user.take(), retweeted_status: retweeted_status?.take(), retweet_count: retweet_count, favorite_count: favorite_count, entities: entities.take(), favorited: favorited, retweeted: retweeted, possibly_sensitive: possibly_sensitive, lang: lang)
         }
     }
 
-    static func decode(from decoder: inout JSONParserDecoder) throws(CodingError.Decoding) -> Status {
-        try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
-            var builder = JSONBuilder(structDecoder: structDecoder)
+    static func deserialize(from deserializer: inout JSONParserDeserializer) throws(DeserializationError) -> Status {
+        try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
+            var builder = JSONBuilder(structDeserializer: structDeserializer)
 //            try withUnsafeMutablePointer(to: &builder) { bptr in
 //                var field: Field = .unknown
-//                try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-//                    field = try keyDecoder.decode(Field.self)
-//                } andValue: { valueDecoder throws(CodingError.Decoding) in
-//                    _ = try bptr.pointee.accept(field: field, decoder: &valueDecoder)
+//                try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+//                    field = try keyDeserializer.deserialize(Field.self)
+//                } andValue: { valueDeserializer throws(DeserializationError) in
+//                    _ = try bptr.pointee.accept(field: field, deserializer: &valueDeserializer)
 //                }
 //            }
 //            return try builder.build()
-            try builder.tryExpectedOrder(using: &structDecoder)
+            try builder.tryExpectedOrder(using: &structDeserializer)
             return try builder.build()
         }
     }
 }
 
-extension Status: JSONEncodable {
+extension Status: JSONSerializable {
     
-    func encode(to dictionary: inout JSONDirectEncoder.DictionaryEncoder) throws(CodingError.Encoding) {
-        try dictionary.encode(field: Field.metadata, value: metadata)
-        try dictionary.encode(field: Field.created_at, value: created_at)
-        try dictionary.encode(field: Field.id, value: id)
-        try dictionary.encode(field: Field.id_str, value: id_str)
-        try dictionary.encode(field: Field.text, value: text)
-        try dictionary.encode(field: Field.source, value: source)
-        try dictionary.encode(field: Field.truncated, value: truncated)
-        try dictionary.encode(field: Field.in_reply_to_status_id, value: in_reply_to_status_id)
-        try dictionary.encode(field: Field.in_reply_to_status_id_str, value: in_reply_to_status_id_str)
-        try dictionary.encode(field: Field.in_reply_to_user_id, value: in_reply_to_user_id)
-        try dictionary.encode(field: Field.in_reply_to_user_id_str, value: in_reply_to_user_id_str)
-        try dictionary.encode(field: Field.in_reply_to_screen_name, value: in_reply_to_screen_name)
-        try dictionary.encode(field: Field.user, value: user)
-        try dictionary.encode(field: Field.retweeted_status, value: retweeted_status)
-        try dictionary.encode(field: Field.retweet_count, value: retweet_count)
-        try dictionary.encode(field: Field.favorite_count, value: favorite_count)
-        try dictionary.encode(field: Field.entities, value: entities)
-        try dictionary.encode(field: Field.favorited, value: favorited)
-        try dictionary.encode(field: Field.retweeted, value: retweeted)
-        try dictionary.encode(field: Field.possibly_sensitive, value: possibly_sensitive)
-        try dictionary.encode(field: Field.lang, value: lang)
+    func serialize(to dictionary: inout JSONDirectSerializer.DictionarySerializer) throws(SerializationError) {
+        try dictionary.serialize(field: Field.metadata, value: metadata)
+        try dictionary.serialize(field: Field.created_at, value: created_at)
+        try dictionary.serialize(field: Field.id, value: id)
+        try dictionary.serialize(field: Field.id_str, value: id_str)
+        try dictionary.serialize(field: Field.text, value: text)
+        try dictionary.serialize(field: Field.source, value: source)
+        try dictionary.serialize(field: Field.truncated, value: truncated)
+        try dictionary.serialize(field: Field.in_reply_to_status_id, value: in_reply_to_status_id)
+        try dictionary.serialize(field: Field.in_reply_to_status_id_str, value: in_reply_to_status_id_str)
+        try dictionary.serialize(field: Field.in_reply_to_user_id, value: in_reply_to_user_id)
+        try dictionary.serialize(field: Field.in_reply_to_user_id_str, value: in_reply_to_user_id_str)
+        try dictionary.serialize(field: Field.in_reply_to_screen_name, value: in_reply_to_screen_name)
+        try dictionary.serialize(field: Field.user, value: user)
+        try dictionary.serialize(field: Field.retweeted_status, value: retweeted_status)
+        try dictionary.serialize(field: Field.retweet_count, value: retweet_count)
+        try dictionary.serialize(field: Field.favorite_count, value: favorite_count)
+        try dictionary.serialize(field: Field.entities, value: entities)
+        try dictionary.serialize(field: Field.favorited, value: favorited)
+        try dictionary.serialize(field: Field.retweeted, value: retweeted)
+        try dictionary.serialize(field: Field.possibly_sensitive, value: possibly_sensitive)
+        try dictionary.serialize(field: Field.lang, value: lang)
     }
     
-    func encode(to encoder: inout JSONDirectEncoder) throws(CodingError.Encoding) {
-        try encoder.encodeDictionary { dictEncoder throws(CodingError.Encoding) in
-            try self.encode(to: &dictEncoder)
+    func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {
+        try serializer.serializeDictionary { dictSerializer throws(SerializationError) in
+            try self.serialize(to: &dictSerializer)
         }
     }
 }
@@ -632,8 +633,8 @@ struct Metadata: Decodable, Encodable {
     }
 }
 
-extension Metadata: JSONDecodable {
-    enum Field: Int, JSONOptimizedCodingField {
+extension Metadata: JSONDeserializable {
+    enum Field: Int, JSONOptimizedSerializationField, JSONOptimizedDeserializationField {
         case result_type
         case iso_language_code
         case unknown
@@ -647,7 +648,7 @@ extension Metadata: JSONDecodable {
             }
         }
         
-        static func field(for key: UTF8Span) throws(CodingError.Decoding) -> Field {
+        static func field(for key: UTF8Span) throws(DeserializationError) -> Field {
             switch UTF8SpanComparator(key) {
             case "result_type": .result_type
             case "iso_language_code": .iso_language_code
@@ -656,36 +657,36 @@ extension Metadata: JSONDecodable {
         }
     }
     
-    //    @_specialize(where D == JSONParserDecoder)
-    //    @_specialize(where D == JSONPrimitiveDecoder)
-    static func decode<D: JSONDecoderProtocol & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-        try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
+    //    @_specialize(where D == JSONParserDeserializer)
+    //    @_specialize(where D == JSONPrimitiveDeserializer)
+    static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
             var result_type: ResultType?
             var iso_language_code: LanguageCode?
             
             var field: Field = .unknown
-            try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                field = try keyDecoder.decode(Field.self)
-            } andValue: { valueDecoder throws(CodingError.Decoding) in
+            try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                field = try keyDeserializer.deserialize(Field.self)
+            } andValue: { valueDeserializer throws(DeserializationError) in
                 switch field {
-                case .result_type: result_type = try valueDecoder.decode(ResultType.self)
-                case .iso_language_code: iso_language_code = try valueDecoder.decode(LanguageCode.self)
+                case .result_type: result_type = try valueDeserializer.deserialize(ResultType.self)
+                case .iso_language_code: iso_language_code = try valueDeserializer.deserialize(LanguageCode.self)
                 default: break
                 }
             }
             guard let result_type, let iso_language_code else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return Metadata(result_type: result_type, iso_language_code: iso_language_code)
         }
     }
 }
 
-extension Metadata: JSONEncodable {
-    func encode(to encoder: inout JSONDirectEncoder) throws(CodingError.Encoding) {
-        try encoder.encodeDictionary { dictEncoder throws(CodingError.Encoding) in
-            try dictEncoder.encode(field: Field.result_type, value: result_type)
-            try dictEncoder.encode(field: Field.iso_language_code, value: iso_language_code)
+extension Metadata: JSONSerializable {
+    func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {
+        try serializer.serializeDictionary { dictSerializer throws(SerializationError) in
+            try dictSerializer.serialize(field: Field.result_type, value: result_type)
+            try dictSerializer.serialize(field: Field.iso_language_code, value: iso_language_code)
         }
     }
 }
@@ -777,8 +778,8 @@ struct User: Decodable, Encodable {
     }
 }
 
-extension User: JSONDecodable {
-    enum Field: Int, JSONOptimizedCodingField {
+extension User: JSONDeserializable {
+    enum Field: Int, JSONOptimizedSerializationField, JSONOptimizedDeserializationField {
         case id
         case id_str
         case name
@@ -868,7 +869,7 @@ extension User: JSONDecodable {
             }
         }
         
-        static func field(for key: UTF8Span) throws(CodingError.Decoding) -> Field {
+        static func field(for key: UTF8Span) throws(DeserializationError) -> Field {
             switch UTF8SpanComparator(key) {
             case "id": .id
             case "id_str": .id_str
@@ -915,15 +916,15 @@ extension User: JSONDecodable {
         }
     }
     
-    static func decode<D: JSONDecoderProtocol & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-        if D.self == JSONParserDecoder.self {
-            var parserDecoder = decoder as! JSONParserDecoder
-            let result = try decode(from: &parserDecoder)
-            decoder = parserDecoder as! D
+    static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        if D.self == JSONParserDeserializer.self {
+            var parserDeserializer = deserializer as! JSONParserDeserializer
+            let result = try deserialize(from: &parserDeserializer)
+            deserializer = parserDeserializer as! D
             return result
         }
         
-        return try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
+        return try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
             var id: ShortId?
             var id_str: IntString<ShortId>?
             var name: String?
@@ -966,50 +967,50 @@ extension User: JSONDecodable {
             var notifications: Bool?
 
             var field: Field = .unknown
-            try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                field = try keyDecoder.decode(Field.self)
-            } andValue: { valueDecoder throws(CodingError.Decoding) in
+            try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                field = try keyDeserializer.deserialize(Field.self)
+            } andValue: { valueDeserializer throws(DeserializationError) in
                 switch field {
-                case .id: id = try valueDecoder.decode(ShortId.self)
-                case .id_str: id_str = try valueDecoder.decode(IntString<ShortId>.self)
-                case .name: name = try valueDecoder.decode(String.self)
-                case .screen_name: screen_name = try valueDecoder.decode(String.self)
-                case .location: location = try valueDecoder.decode(String.self)
-                case .description: description = try valueDecoder.decode(String.self)
-                case .url: url = try valueDecoder.decode(String?.self)
-                case .entities: entities = try valueDecoder.decode(UserEntities.self)
-                case .protected: protected = try valueDecoder.decode(Bool.self)
-                case .followers_count: followers_count = try valueDecoder.decode(UInt32.self)
-                case .friends_count: friends_count = try valueDecoder.decode(UInt32.self)
-                case .listed_count: listed_count = try valueDecoder.decode(UInt32.self)
-                case .created_at: created_at = try valueDecoder.decode(String.self)
-                case .favourites_count: favourites_count = try valueDecoder.decode(UInt32.self)
-                case .utc_offset: utc_offset = try valueDecoder.decode(Int32?.self)
-                case .time_zone: time_zone = try valueDecoder.decode(String?.self)
-                case .geo_enabled: geo_enabled = try valueDecoder.decode(Bool.self)
-                case .verified: verified = try valueDecoder.decode(Bool.self)
-                case .statuses_count: statuses_count = try valueDecoder.decode(UInt32.self)
-                case .lang: lang = try valueDecoder.decode(LanguageCode.self)
-                case .contributors_enabled: contributors_enabled = try valueDecoder.decode(Bool.self)
-                case .is_translator: is_translator = try valueDecoder.decode(Bool.self)
-                case .is_translation_enabled: is_translation_enabled = try valueDecoder.decode(Bool.self)
-                case .profile_background_color: profile_background_color = try valueDecoder.decode(String.self)
-                case .profile_background_image_url: profile_background_image_url = try valueDecoder.decode(String.self)
-                case .profile_background_image_url_https: profile_background_image_url_https = try valueDecoder.decode(String.self)
-                case .profile_background_tile: profile_background_tile = try valueDecoder.decode(Bool.self)
-                case .profile_image_url: profile_image_url = try valueDecoder.decode(String?.self)
-                case .profile_image_url_https: profile_image_url_https = try valueDecoder.decode(String?.self)
-                case .profile_banner_url: profile_banner_url = try valueDecoder.decode(String?.self)
-                case .profile_link_color: profile_link_color = try valueDecoder.decode(String.self)
-                case .profile_sidebar_border_color: profile_sidebar_border_color = try valueDecoder.decode(String.self)
-                case .profile_sidebar_fill_color: profile_sidebar_fill_color = try valueDecoder.decode(String.self)
-                case .profile_text_color: profile_text_color = try valueDecoder.decode(String.self)
-                case .profile_use_background_image: profile_use_background_image = try valueDecoder.decode(Bool.self)
-                case .default_profile: default_profile = try valueDecoder.decode(Bool.self)
-                case .default_profile_image: default_profile_image = try valueDecoder.decode(Bool.self)
-                case .following: following = try valueDecoder.decode(Bool.self)
-                case .follow_request_sent: follow_request_sent = try valueDecoder.decode(Bool.self)
-                case .notifications: notifications = try valueDecoder.decode(Bool.self)
+                case .id: id = try valueDeserializer.deserialize(ShortId.self)
+                case .id_str: id_str = try valueDeserializer.deserialize(IntString<ShortId>.self)
+                case .name: name = try valueDeserializer.deserialize(String.self)
+                case .screen_name: screen_name = try valueDeserializer.deserialize(String.self)
+                case .location: location = try valueDeserializer.deserialize(String.self)
+                case .description: description = try valueDeserializer.deserialize(String.self)
+                case .url: url = try valueDeserializer.deserialize(String?.self)
+                case .entities: entities = try valueDeserializer.deserialize(UserEntities.self)
+                case .protected: protected = try valueDeserializer.deserialize(Bool.self)
+                case .followers_count: followers_count = try valueDeserializer.deserialize(UInt32.self)
+                case .friends_count: friends_count = try valueDeserializer.deserialize(UInt32.self)
+                case .listed_count: listed_count = try valueDeserializer.deserialize(UInt32.self)
+                case .created_at: created_at = try valueDeserializer.deserialize(String.self)
+                case .favourites_count: favourites_count = try valueDeserializer.deserialize(UInt32.self)
+                case .utc_offset: utc_offset = try valueDeserializer.deserialize(Int32?.self)
+                case .time_zone: time_zone = try valueDeserializer.deserialize(String?.self)
+                case .geo_enabled: geo_enabled = try valueDeserializer.deserialize(Bool.self)
+                case .verified: verified = try valueDeserializer.deserialize(Bool.self)
+                case .statuses_count: statuses_count = try valueDeserializer.deserialize(UInt32.self)
+                case .lang: lang = try valueDeserializer.deserialize(LanguageCode.self)
+                case .contributors_enabled: contributors_enabled = try valueDeserializer.deserialize(Bool.self)
+                case .is_translator: is_translator = try valueDeserializer.deserialize(Bool.self)
+                case .is_translation_enabled: is_translation_enabled = try valueDeserializer.deserialize(Bool.self)
+                case .profile_background_color: profile_background_color = try valueDeserializer.deserialize(String.self)
+                case .profile_background_image_url: profile_background_image_url = try valueDeserializer.deserialize(String.self)
+                case .profile_background_image_url_https: profile_background_image_url_https = try valueDeserializer.deserialize(String.self)
+                case .profile_background_tile: profile_background_tile = try valueDeserializer.deserialize(Bool.self)
+                case .profile_image_url: profile_image_url = try valueDeserializer.deserialize(String?.self)
+                case .profile_image_url_https: profile_image_url_https = try valueDeserializer.deserialize(String?.self)
+                case .profile_banner_url: profile_banner_url = try valueDeserializer.deserialize(String?.self)
+                case .profile_link_color: profile_link_color = try valueDeserializer.deserialize(String.self)
+                case .profile_sidebar_border_color: profile_sidebar_border_color = try valueDeserializer.deserialize(String.self)
+                case .profile_sidebar_fill_color: profile_sidebar_fill_color = try valueDeserializer.deserialize(String.self)
+                case .profile_text_color: profile_text_color = try valueDeserializer.deserialize(String.self)
+                case .profile_use_background_image: profile_use_background_image = try valueDeserializer.deserialize(Bool.self)
+                case .default_profile: default_profile = try valueDeserializer.deserialize(Bool.self)
+                case .default_profile_image: default_profile_image = try valueDeserializer.deserialize(Bool.self)
+                case .following: following = try valueDeserializer.deserialize(Bool.self)
+                case .follow_request_sent: follow_request_sent = try valueDeserializer.deserialize(Bool.self)
+                case .notifications: notifications = try valueDeserializer.deserialize(Bool.self)
                 default:
                     //                        print("Unknown key: \(key)")
                     break
@@ -1017,7 +1018,7 @@ extension User: JSONDecodable {
 
             }
             guard let created_at, let default_profile, let description, let favourites_count, let followers_count, let friends_count, let id, let id_str, let lang, let name, let profile_background_color, let profile_background_image_url, let profile_use_background_image, let screen_name, let statuses_count, let verified, let entities, let protected, let listed_count, let contributors_enabled, let profile_link_color, let profile_background_image_url_https, let default_profile_image, let follow_request_sent, let notifications, let following, let profile_text_color, let profile_sidebar_fill_color, let profile_sidebar_border_color, let profile_image_url_https, let profile_background_tile, let profile_image_url, let is_translation_enabled, let is_translator, let geo_enabled, let location else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return User(id: id, id_str: id_str, name: name, screen_name: screen_name, location: location, description: description, url: url, entities: entities, protected: protected, followers_count: followers_count, friends_count: friends_count, listed_count: listed_count, created_at: created_at, favourites_count: favourites_count, utc_offset: utc_offset, time_zone: time_zone, geo_enabled: geo_enabled, verified: verified, statuses_count: statuses_count, lang: lang, contributors_enabled: contributors_enabled, is_translator: is_translator, is_translation_enabled: is_translation_enabled, profile_background_color: profile_background_color, profile_background_image_url: profile_background_image_url, profile_background_image_url_https: profile_background_image_url_https, profile_background_tile: profile_background_tile, profile_image_url: profile_image_url, profile_image_url_https: profile_image_url_https, profile_banner_url: profile_banner_url, profile_link_color: profile_link_color, profile_sidebar_border_color: profile_sidebar_border_color, profile_sidebar_fill_color: profile_sidebar_fill_color, profile_text_color: profile_text_color, profile_use_background_image: profile_use_background_image, default_profile: default_profile, default_profile_image: default_profile_image, following: following, follow_request_sent: follow_request_sent, notifications: notifications)
         }
@@ -1068,108 +1069,108 @@ extension User: JSONDecodable {
 
 //        @inline(__always)
         @inline(never)
-        @_lifetime(copy structDecoder)
-        init(structDecoder: JSONParserDecoder.StructDecoder) { }
+        @_lifetime(copy structDeserializer)
+        init(structDeserializer: JSONParserDeserializer.StructDeserializer) { }
         
         @inline(never)
         @_lifetime(self: copy self)
-        mutating func tryExpectedOrder(using structDecoder: inout JSONParserDecoder.StructDecoder) throws(CodingError.Decoding) {
+        mutating func tryExpectedOrder(using structDeserializer: inout JSONParserDeserializer.StructDeserializer) throws(DeserializationError) {
             var inOrder = true
-            try structDecoder.decodeExpectedOrderField(Field.id, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.id = try vd.decode(ShortId.self) }
-            try structDecoder.decodeExpectedOrderField(Field.id_str, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.id_str = try vd.decode(IntString<ShortId>.self) }
-            try structDecoder.decodeExpectedOrderField(Field.name, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.name = Exclusive(try vd.decode(String.self)) }
-            try structDecoder.decodeExpectedOrderField(Field.screen_name, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.screen_name = Exclusive(try vd.decode(String.self)) }
-            try structDecoder.decodeExpectedOrderField(Field.location, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.location = Exclusive(try vd.decode(String.self)) }
-            try structDecoder.decodeExpectedOrderField(Field.description, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.description = Exclusive(try vd.decode(String.self)) }
-            try structDecoder.decodeExpectedOrderField(Field.url, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.url = try vd.decode(String?.self).exclusive() }
-            try structDecoder.decodeExpectedOrderField(Field.entities, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.entities = Exclusive(try vd.decode(UserEntities.self)) }
-            try structDecoder.decodeExpectedOrderField(Field.protected, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.protected = try vd.decode(Bool.self) }
-            try structDecoder.decodeExpectedOrderField(Field.followers_count, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.followers_count = try vd.decode(UInt32.self) }
-            try structDecoder.decodeExpectedOrderField(Field.friends_count, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.friends_count = try vd.decode(UInt32.self) }
-            try structDecoder.decodeExpectedOrderField(Field.listed_count, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.listed_count = try vd.decode(UInt32.self) }
-            try structDecoder.decodeExpectedOrderField(Field.created_at, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.created_at = Exclusive(try vd.decode(String.self)) }
-            try structDecoder.decodeExpectedOrderField(Field.favourites_count, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.favourites_count = try vd.decode(UInt32.self) }
-            try structDecoder.decodeExpectedOrderField(Field.utc_offset, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.utc_offset = try vd.decode(Int32?.self) }
-            try structDecoder.decodeExpectedOrderField(Field.time_zone, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.time_zone = try vd.decode(String?.self).exclusive() }
-            try structDecoder.decodeExpectedOrderField(Field.geo_enabled, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.geo_enabled = try vd.decode(Bool.self) }
-            try structDecoder.decodeExpectedOrderField(Field.verified, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.verified = try vd.decode(Bool.self) }
-            try structDecoder.decodeExpectedOrderField(Field.statuses_count, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.statuses_count = try vd.decode(UInt32.self) }
-            try structDecoder.decodeExpectedOrderField(Field.lang, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.lang = try vd.decode(LanguageCode.self) }
-            try structDecoder.decodeExpectedOrderField(Field.contributors_enabled, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.contributors_enabled = try vd.decode(Bool.self) }
-            try structDecoder.decodeExpectedOrderField(Field.is_translator, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.is_translator = try vd.decode(Bool.self) }
-            try structDecoder.decodeExpectedOrderField(Field.is_translation_enabled, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.is_translation_enabled = try vd.decode(Bool.self) }
-            try structDecoder.decodeExpectedOrderField(Field.profile_background_color, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.profile_background_color = Exclusive(try vd.decode(String.self)) }
-            try structDecoder.decodeExpectedOrderField(Field.profile_background_image_url, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.profile_background_image_url = Exclusive(try vd.decode(String.self)) }
-            try structDecoder.decodeExpectedOrderField(Field.profile_background_image_url_https, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.profile_background_image_url_https = Exclusive(try vd.decode(String.self)) }
-            try structDecoder.decodeExpectedOrderField(Field.profile_background_tile, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.profile_background_tile = try vd.decode(Bool.self) }
-            try structDecoder.decodeExpectedOrderField(Field.profile_image_url, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.profile_image_url = try vd.decode(String?.self).exclusive() }
-            try structDecoder.decodeExpectedOrderField(Field.profile_image_url_https, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.profile_image_url_https = try vd.decode(String?.self).exclusive() }
-            try structDecoder.decodeExpectedOrderField(Field.profile_banner_url, inOrder: &inOrder, required: false) { vd throws(CodingError.Decoding) in self.profile_banner_url = try vd.decode(String?.self).exclusive() }
-            try structDecoder.decodeExpectedOrderField(Field.profile_link_color, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.profile_link_color = Exclusive(try vd.decode(String.self)) }
-            try structDecoder.decodeExpectedOrderField(Field.profile_sidebar_border_color, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.profile_sidebar_border_color = Exclusive(try vd.decode(String.self)) }
-            try structDecoder.decodeExpectedOrderField(Field.profile_sidebar_fill_color, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.profile_sidebar_fill_color = Exclusive(try vd.decode(String.self)) }
-            try structDecoder.decodeExpectedOrderField(Field.profile_text_color, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.profile_text_color = Exclusive(try vd.decode(String.self)) }
-            try structDecoder.decodeExpectedOrderField(Field.profile_use_background_image, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.profile_use_background_image = try vd.decode(Bool.self) }
-            try structDecoder.decodeExpectedOrderField(Field.default_profile, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.default_profile = try vd.decode(Bool.self) }
-            try structDecoder.decodeExpectedOrderField(Field.default_profile_image, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.default_profile_image = try vd.decode(Bool.self) }
-            try structDecoder.decodeExpectedOrderField(Field.following, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.following = try vd.decode(Bool.self) }
-            try structDecoder.decodeExpectedOrderField(Field.follow_request_sent, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.follow_request_sent = try vd.decode(Bool.self) }
-            try structDecoder.decodeExpectedOrderField(Field.notifications, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.notifications = try vd.decode(Bool.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.id, inOrder: &inOrder) { vd throws(DeserializationError) in self.id = try vd.deserialize(ShortId.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.id_str, inOrder: &inOrder) { vd throws(DeserializationError) in self.id_str = try vd.deserialize(IntString<ShortId>.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.name, inOrder: &inOrder) { vd throws(DeserializationError) in self.name = Exclusive(try vd.deserialize(String.self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.screen_name, inOrder: &inOrder) { vd throws(DeserializationError) in self.screen_name = Exclusive(try vd.deserialize(String.self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.location, inOrder: &inOrder) { vd throws(DeserializationError) in self.location = Exclusive(try vd.deserialize(String.self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.description, inOrder: &inOrder) { vd throws(DeserializationError) in self.description = Exclusive(try vd.deserialize(String.self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.url, inOrder: &inOrder) { vd throws(DeserializationError) in self.url = try vd.deserialize(String?.self).exclusive() }
+            try structDeserializer.deserializeExpectedOrderField(Field.entities, inOrder: &inOrder) { vd throws(DeserializationError) in self.entities = Exclusive(try vd.deserialize(UserEntities.self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.protected, inOrder: &inOrder) { vd throws(DeserializationError) in self.protected = try vd.deserialize(Bool.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.followers_count, inOrder: &inOrder) { vd throws(DeserializationError) in self.followers_count = try vd.deserialize(UInt32.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.friends_count, inOrder: &inOrder) { vd throws(DeserializationError) in self.friends_count = try vd.deserialize(UInt32.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.listed_count, inOrder: &inOrder) { vd throws(DeserializationError) in self.listed_count = try vd.deserialize(UInt32.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.created_at, inOrder: &inOrder) { vd throws(DeserializationError) in self.created_at = Exclusive(try vd.deserialize(String.self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.favourites_count, inOrder: &inOrder) { vd throws(DeserializationError) in self.favourites_count = try vd.deserialize(UInt32.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.utc_offset, inOrder: &inOrder) { vd throws(DeserializationError) in self.utc_offset = try vd.deserialize(Int32?.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.time_zone, inOrder: &inOrder) { vd throws(DeserializationError) in self.time_zone = try vd.deserialize(String?.self).exclusive() }
+            try structDeserializer.deserializeExpectedOrderField(Field.geo_enabled, inOrder: &inOrder) { vd throws(DeserializationError) in self.geo_enabled = try vd.deserialize(Bool.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.verified, inOrder: &inOrder) { vd throws(DeserializationError) in self.verified = try vd.deserialize(Bool.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.statuses_count, inOrder: &inOrder) { vd throws(DeserializationError) in self.statuses_count = try vd.deserialize(UInt32.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.lang, inOrder: &inOrder) { vd throws(DeserializationError) in self.lang = try vd.deserialize(LanguageCode.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.contributors_enabled, inOrder: &inOrder) { vd throws(DeserializationError) in self.contributors_enabled = try vd.deserialize(Bool.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.is_translator, inOrder: &inOrder) { vd throws(DeserializationError) in self.is_translator = try vd.deserialize(Bool.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.is_translation_enabled, inOrder: &inOrder) { vd throws(DeserializationError) in self.is_translation_enabled = try vd.deserialize(Bool.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.profile_background_color, inOrder: &inOrder) { vd throws(DeserializationError) in self.profile_background_color = Exclusive(try vd.deserialize(String.self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.profile_background_image_url, inOrder: &inOrder) { vd throws(DeserializationError) in self.profile_background_image_url = Exclusive(try vd.deserialize(String.self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.profile_background_image_url_https, inOrder: &inOrder) { vd throws(DeserializationError) in self.profile_background_image_url_https = Exclusive(try vd.deserialize(String.self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.profile_background_tile, inOrder: &inOrder) { vd throws(DeserializationError) in self.profile_background_tile = try vd.deserialize(Bool.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.profile_image_url, inOrder: &inOrder) { vd throws(DeserializationError) in self.profile_image_url = try vd.deserialize(String?.self).exclusive() }
+            try structDeserializer.deserializeExpectedOrderField(Field.profile_image_url_https, inOrder: &inOrder) { vd throws(DeserializationError) in self.profile_image_url_https = try vd.deserialize(String?.self).exclusive() }
+            try structDeserializer.deserializeExpectedOrderField(Field.profile_banner_url, inOrder: &inOrder, required: false) { vd throws(DeserializationError) in self.profile_banner_url = try vd.deserialize(String?.self).exclusive() }
+            try structDeserializer.deserializeExpectedOrderField(Field.profile_link_color, inOrder: &inOrder) { vd throws(DeserializationError) in self.profile_link_color = Exclusive(try vd.deserialize(String.self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.profile_sidebar_border_color, inOrder: &inOrder) { vd throws(DeserializationError) in self.profile_sidebar_border_color = Exclusive(try vd.deserialize(String.self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.profile_sidebar_fill_color, inOrder: &inOrder) { vd throws(DeserializationError) in self.profile_sidebar_fill_color = Exclusive(try vd.deserialize(String.self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.profile_text_color, inOrder: &inOrder) { vd throws(DeserializationError) in self.profile_text_color = Exclusive(try vd.deserialize(String.self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.profile_use_background_image, inOrder: &inOrder) { vd throws(DeserializationError) in self.profile_use_background_image = try vd.deserialize(Bool.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.default_profile, inOrder: &inOrder) { vd throws(DeserializationError) in self.default_profile = try vd.deserialize(Bool.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.default_profile_image, inOrder: &inOrder) { vd throws(DeserializationError) in self.default_profile_image = try vd.deserialize(Bool.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.following, inOrder: &inOrder) { vd throws(DeserializationError) in self.following = try vd.deserialize(Bool.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.follow_request_sent, inOrder: &inOrder) { vd throws(DeserializationError) in self.follow_request_sent = try vd.deserialize(Bool.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.notifications, inOrder: &inOrder) { vd throws(DeserializationError) in self.notifications = try vd.deserialize(Bool.self) }
             
             if !inOrder {
                 var field: Field = .unknown
-                try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                    field = try keyDecoder.decode(Field.self)
-                } andValue: { valueDecoder throws(CodingError.Decoding) in
-                    _ = try self.accept(field: field, decoder: &valueDecoder)
+                try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                    field = try keyDeserializer.deserialize(Field.self)
+                } andValue: { valueDeserializer throws(DeserializationError) in
+                    _ = try self.accept(field: field, deserializer: &valueDeserializer)
                 }
             }
         }
         
         @inline(never)
         @_lifetime(self: copy self)
-        mutating func accept(field: Field, decoder valueDecoder: inout JSONParserDecoder) throws(CodingError.Decoding) -> Bool {
+        mutating func accept(field: Field, deserializer valueDeserializer: inout JSONParserDeserializer) throws(DeserializationError) -> Bool {
             switch field {
-            case .id: id = try valueDecoder.decode(ShortId.self)
-            case .id_str: id_str = try valueDecoder.decode(IntString<ShortId>.self)
-            case .name: name = Exclusive(try valueDecoder.decode(String.self))
-            case .screen_name: screen_name = Exclusive(try valueDecoder.decode(String.self))
-            case .location: location = Exclusive(try valueDecoder.decode(String.self))
-            case .description: description = Exclusive(try valueDecoder.decode(String.self))
-            case .url: url = try valueDecoder.decode(String?.self).exclusive()
-            case .entities: entities = Exclusive(try valueDecoder.decode(UserEntities.self))
-            case .protected: protected = try valueDecoder.decode(Bool.self)
-            case .followers_count: followers_count = try valueDecoder.decode(UInt32.self)
-            case .friends_count: friends_count = try valueDecoder.decode(UInt32.self)
-            case .listed_count: listed_count = try valueDecoder.decode(UInt32.self)
-            case .created_at: created_at = Exclusive(try valueDecoder.decode(String.self))
-            case .favourites_count: favourites_count = try valueDecoder.decode(UInt32.self)
-            case .utc_offset: utc_offset = try valueDecoder.decode(Int32?.self)
-            case .time_zone: time_zone = try valueDecoder.decode(String?.self).exclusive()
-            case .geo_enabled: geo_enabled = try valueDecoder.decode(Bool.self)
-            case .verified: verified = try valueDecoder.decode(Bool.self)
-            case .statuses_count: statuses_count = try valueDecoder.decode(UInt32.self)
-            case .lang: lang = try valueDecoder.decode(LanguageCode.self)
-            case .contributors_enabled: contributors_enabled = try valueDecoder.decode(Bool.self)
-            case .is_translator: is_translator = try valueDecoder.decode(Bool.self)
-            case .is_translation_enabled: is_translation_enabled = try valueDecoder.decode(Bool.self)
-            case .profile_background_color: profile_background_color = Exclusive(try valueDecoder.decode(String.self))
-            case .profile_background_image_url: profile_background_image_url = Exclusive(try valueDecoder.decode(String.self))
-            case .profile_background_image_url_https: profile_background_image_url_https = Exclusive(try valueDecoder.decode(String.self))
-            case .profile_background_tile: profile_background_tile = try valueDecoder.decode(Bool.self)
-            case .profile_image_url: profile_image_url = try valueDecoder.decode(String?.self).exclusive()
-            case .profile_image_url_https: profile_image_url_https = try valueDecoder.decode(String?.self).exclusive()
-            case .profile_banner_url: profile_banner_url = try valueDecoder.decode(String?.self).exclusive()
-            case .profile_link_color: profile_link_color = Exclusive(try valueDecoder.decode(String.self))
-            case .profile_sidebar_border_color: profile_sidebar_border_color = Exclusive(try valueDecoder.decode(String.self))
-            case .profile_sidebar_fill_color: profile_sidebar_fill_color = Exclusive(try valueDecoder.decode(String.self))
-            case .profile_text_color: profile_text_color = Exclusive(try valueDecoder.decode(String.self))
-            case .profile_use_background_image: profile_use_background_image = try valueDecoder.decode(Bool.self)
-            case .default_profile: default_profile = try valueDecoder.decode(Bool.self)
-            case .default_profile_image: default_profile_image = try valueDecoder.decode(Bool.self)
-            case .following: following = try valueDecoder.decode(Bool.self)
-            case .follow_request_sent: follow_request_sent = try valueDecoder.decode(Bool.self)
-            case .notifications: notifications = try valueDecoder.decode(Bool.self)
+            case .id: id = try valueDeserializer.deserialize(ShortId.self)
+            case .id_str: id_str = try valueDeserializer.deserialize(IntString<ShortId>.self)
+            case .name: name = Exclusive(try valueDeserializer.deserialize(String.self))
+            case .screen_name: screen_name = Exclusive(try valueDeserializer.deserialize(String.self))
+            case .location: location = Exclusive(try valueDeserializer.deserialize(String.self))
+            case .description: description = Exclusive(try valueDeserializer.deserialize(String.self))
+            case .url: url = try valueDeserializer.deserialize(String?.self).exclusive()
+            case .entities: entities = Exclusive(try valueDeserializer.deserialize(UserEntities.self))
+            case .protected: protected = try valueDeserializer.deserialize(Bool.self)
+            case .followers_count: followers_count = try valueDeserializer.deserialize(UInt32.self)
+            case .friends_count: friends_count = try valueDeserializer.deserialize(UInt32.self)
+            case .listed_count: listed_count = try valueDeserializer.deserialize(UInt32.self)
+            case .created_at: created_at = Exclusive(try valueDeserializer.deserialize(String.self))
+            case .favourites_count: favourites_count = try valueDeserializer.deserialize(UInt32.self)
+            case .utc_offset: utc_offset = try valueDeserializer.deserialize(Int32?.self)
+            case .time_zone: time_zone = try valueDeserializer.deserialize(String?.self).exclusive()
+            case .geo_enabled: geo_enabled = try valueDeserializer.deserialize(Bool.self)
+            case .verified: verified = try valueDeserializer.deserialize(Bool.self)
+            case .statuses_count: statuses_count = try valueDeserializer.deserialize(UInt32.self)
+            case .lang: lang = try valueDeserializer.deserialize(LanguageCode.self)
+            case .contributors_enabled: contributors_enabled = try valueDeserializer.deserialize(Bool.self)
+            case .is_translator: is_translator = try valueDeserializer.deserialize(Bool.self)
+            case .is_translation_enabled: is_translation_enabled = try valueDeserializer.deserialize(Bool.self)
+            case .profile_background_color: profile_background_color = Exclusive(try valueDeserializer.deserialize(String.self))
+            case .profile_background_image_url: profile_background_image_url = Exclusive(try valueDeserializer.deserialize(String.self))
+            case .profile_background_image_url_https: profile_background_image_url_https = Exclusive(try valueDeserializer.deserialize(String.self))
+            case .profile_background_tile: profile_background_tile = try valueDeserializer.deserialize(Bool.self)
+            case .profile_image_url: profile_image_url = try valueDeserializer.deserialize(String?.self).exclusive()
+            case .profile_image_url_https: profile_image_url_https = try valueDeserializer.deserialize(String?.self).exclusive()
+            case .profile_banner_url: profile_banner_url = try valueDeserializer.deserialize(String?.self).exclusive()
+            case .profile_link_color: profile_link_color = Exclusive(try valueDeserializer.deserialize(String.self))
+            case .profile_sidebar_border_color: profile_sidebar_border_color = Exclusive(try valueDeserializer.deserialize(String.self))
+            case .profile_sidebar_fill_color: profile_sidebar_fill_color = Exclusive(try valueDeserializer.deserialize(String.self))
+            case .profile_text_color: profile_text_color = Exclusive(try valueDeserializer.deserialize(String.self))
+            case .profile_use_background_image: profile_use_background_image = try valueDeserializer.deserialize(Bool.self)
+            case .default_profile: default_profile = try valueDeserializer.deserialize(Bool.self)
+            case .default_profile_image: default_profile_image = try valueDeserializer.deserialize(Bool.self)
+            case .following: following = try valueDeserializer.deserialize(Bool.self)
+            case .follow_request_sent: follow_request_sent = try valueDeserializer.deserialize(Bool.self)
+            case .notifications: notifications = try valueDeserializer.deserialize(Bool.self)
             default:
                 //                        print("Unknown key: \(key)")
                 return false
@@ -1179,68 +1180,68 @@ extension User: JSONDecodable {
         
 //        @inline(__always)
         @inline(never)
-        consuming func build() throws(CodingError.Decoding) -> User {
+        consuming func build() throws(DeserializationError) -> User {
             guard let created_at, let default_profile, let description, let favourites_count, let followers_count, let friends_count, let id, let id_str, let lang, let name, let profile_background_color, let profile_background_image_url, let profile_use_background_image, let screen_name, let statuses_count, let verified, let entities, let protected, let listed_count, let contributors_enabled, let profile_link_color, let profile_background_image_url_https, let default_profile_image, let follow_request_sent, let notifications, let following, let profile_text_color, let profile_sidebar_fill_color, let profile_sidebar_border_color, let profile_image_url_https, let profile_background_tile, let profile_image_url, let is_translation_enabled, let is_translator, let geo_enabled, let location else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return User(id: id, id_str: id_str, name: name.take(), screen_name: screen_name.take(), location: location.take(), description: description.take(), url: url?.take(), entities: entities.take(), protected: protected, followers_count: followers_count, friends_count: friends_count, listed_count: listed_count, created_at: created_at.take(), favourites_count: favourites_count, utc_offset: utc_offset, time_zone: time_zone?.take(), geo_enabled: geo_enabled, verified: verified, statuses_count: statuses_count, lang: lang, contributors_enabled: contributors_enabled, is_translator: is_translator, is_translation_enabled: is_translation_enabled, profile_background_color: profile_background_color.take(), profile_background_image_url: profile_background_image_url.take(), profile_background_image_url_https: profile_background_image_url_https.take(), profile_background_tile: profile_background_tile, profile_image_url: profile_image_url.take(), profile_image_url_https: profile_image_url_https.take(), profile_banner_url: profile_banner_url?.take(), profile_link_color: profile_link_color.take(), profile_sidebar_border_color: profile_sidebar_border_color.take(), profile_sidebar_fill_color: profile_sidebar_fill_color.take(), profile_text_color: profile_text_color.take(), profile_use_background_image: profile_use_background_image, default_profile: default_profile, default_profile_image: default_profile_image, following: following, follow_request_sent: follow_request_sent, notifications: notifications)
         }
     }
     
     @inline(never)
-    static func decode(from decoder: inout JSONParserDecoder) throws(CodingError.Decoding) -> Self {
-        try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
-            var builder = JSONBuilder(structDecoder: structDecoder)
-            try builder.tryExpectedOrder(using: &structDecoder)
+    static func deserialize(from deserializer: inout JSONParserDeserializer) throws(DeserializationError) -> Self {
+        try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
+            var builder = JSONBuilder(structDeserializer: structDeserializer)
+            try builder.tryExpectedOrder(using: &structDeserializer)
             return try builder.build()
         }
     }
 }
 
 
-extension User: JSONEncodable {
-    func encode(to encoder: inout JSONDirectEncoder) throws(CodingError.Encoding) {
-        try encoder.encodeDictionary { dictEncoder throws(CodingError.Encoding) in
-            try dictEncoder.encode(field: Field.id, value: id)
-            try dictEncoder.encode(field: Field.id_str, value: id_str)
-            try dictEncoder.encode(field: Field.name, value: name)
-            try dictEncoder.encode(field: Field.screen_name, value: screen_name)
-            try dictEncoder.encode(field: Field.location, value: location)
-            try dictEncoder.encode(field: Field.description, value: description)
-            try dictEncoder.encode(field: Field.url, value: url)
-            try dictEncoder.encode(field: Field.entities, value: entities)
-            try dictEncoder.encode(field: Field.protected, value: protected)
-            try dictEncoder.encode(field: Field.followers_count, value: followers_count)
-            try dictEncoder.encode(field: Field.friends_count, value: friends_count)
-            try dictEncoder.encode(field: Field.listed_count, value: listed_count)
-            try dictEncoder.encode(field: Field.created_at, value: created_at)
-            try dictEncoder.encode(field: Field.favourites_count, value: favourites_count)
-            try dictEncoder.encode(field: Field.utc_offset, value: utc_offset)
-            try dictEncoder.encode(field: Field.time_zone, value: time_zone)
-            try dictEncoder.encode(field: Field.geo_enabled, value: geo_enabled)
-            try dictEncoder.encode(field: Field.verified, value: verified)
-            try dictEncoder.encode(field: Field.statuses_count, value: statuses_count)
-            try dictEncoder.encode(field: Field.lang, value: lang)
-            try dictEncoder.encode(field: Field.contributors_enabled, value: contributors_enabled)
-            try dictEncoder.encode(field: Field.is_translator, value: is_translator)
-            try dictEncoder.encode(field: Field.is_translation_enabled, value: is_translation_enabled)
-            try dictEncoder.encode(field: Field.profile_background_color, value: profile_background_color)
-            try dictEncoder.encode(field: Field.profile_background_image_url, value: profile_background_image_url)
-            try dictEncoder.encode(field: Field.profile_background_image_url_https, value: profile_background_image_url_https)
-            try dictEncoder.encode(field: Field.profile_background_tile, value: profile_background_tile)
-            try dictEncoder.encode(field: Field.profile_image_url, value: profile_image_url)
-            try dictEncoder.encode(field: Field.profile_image_url_https, value: profile_image_url_https)
-            try dictEncoder.encode(field: Field.profile_banner_url, value: profile_banner_url)
-            try dictEncoder.encode(field: Field.profile_link_color, value: profile_link_color)
-            try dictEncoder.encode(field: Field.profile_sidebar_border_color, value: profile_sidebar_border_color)
-            try dictEncoder.encode(field: Field.profile_sidebar_fill_color, value: profile_sidebar_fill_color)
-            try dictEncoder.encode(field: Field.profile_text_color, value: profile_text_color)
-            try dictEncoder.encode(field: Field.profile_use_background_image, value: profile_use_background_image)
-            try dictEncoder.encode(field: Field.default_profile, value: default_profile)
-            try dictEncoder.encode(field: Field.default_profile_image, value: default_profile_image)
-            try dictEncoder.encode(field: Field.following, value: following)
-            try dictEncoder.encode(field: Field.follow_request_sent, value: follow_request_sent)
-            try dictEncoder.encode(field: Field.notifications, value: notifications)
+extension User: JSONSerializable {
+    func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {
+        try serializer.serializeDictionary { dictSerializer throws(SerializationError) in
+            try dictSerializer.serialize(field: Field.id, value: id)
+            try dictSerializer.serialize(field: Field.id_str, value: id_str)
+            try dictSerializer.serialize(field: Field.name, value: name)
+            try dictSerializer.serialize(field: Field.screen_name, value: screen_name)
+            try dictSerializer.serialize(field: Field.location, value: location)
+            try dictSerializer.serialize(field: Field.description, value: description)
+            try dictSerializer.serialize(field: Field.url, value: url)
+            try dictSerializer.serialize(field: Field.entities, value: entities)
+            try dictSerializer.serialize(field: Field.protected, value: protected)
+            try dictSerializer.serialize(field: Field.followers_count, value: followers_count)
+            try dictSerializer.serialize(field: Field.friends_count, value: friends_count)
+            try dictSerializer.serialize(field: Field.listed_count, value: listed_count)
+            try dictSerializer.serialize(field: Field.created_at, value: created_at)
+            try dictSerializer.serialize(field: Field.favourites_count, value: favourites_count)
+            try dictSerializer.serialize(field: Field.utc_offset, value: utc_offset)
+            try dictSerializer.serialize(field: Field.time_zone, value: time_zone)
+            try dictSerializer.serialize(field: Field.geo_enabled, value: geo_enabled)
+            try dictSerializer.serialize(field: Field.verified, value: verified)
+            try dictSerializer.serialize(field: Field.statuses_count, value: statuses_count)
+            try dictSerializer.serialize(field: Field.lang, value: lang)
+            try dictSerializer.serialize(field: Field.contributors_enabled, value: contributors_enabled)
+            try dictSerializer.serialize(field: Field.is_translator, value: is_translator)
+            try dictSerializer.serialize(field: Field.is_translation_enabled, value: is_translation_enabled)
+            try dictSerializer.serialize(field: Field.profile_background_color, value: profile_background_color)
+            try dictSerializer.serialize(field: Field.profile_background_image_url, value: profile_background_image_url)
+            try dictSerializer.serialize(field: Field.profile_background_image_url_https, value: profile_background_image_url_https)
+            try dictSerializer.serialize(field: Field.profile_background_tile, value: profile_background_tile)
+            try dictSerializer.serialize(field: Field.profile_image_url, value: profile_image_url)
+            try dictSerializer.serialize(field: Field.profile_image_url_https, value: profile_image_url_https)
+            try dictSerializer.serialize(field: Field.profile_banner_url, value: profile_banner_url)
+            try dictSerializer.serialize(field: Field.profile_link_color, value: profile_link_color)
+            try dictSerializer.serialize(field: Field.profile_sidebar_border_color, value: profile_sidebar_border_color)
+            try dictSerializer.serialize(field: Field.profile_sidebar_fill_color, value: profile_sidebar_fill_color)
+            try dictSerializer.serialize(field: Field.profile_text_color, value: profile_text_color)
+            try dictSerializer.serialize(field: Field.profile_use_background_image, value: profile_use_background_image)
+            try dictSerializer.serialize(field: Field.default_profile, value: default_profile)
+            try dictSerializer.serialize(field: Field.default_profile_image, value: default_profile_image)
+            try dictSerializer.serialize(field: Field.following, value: following)
+            try dictSerializer.serialize(field: Field.follow_request_sent, value: follow_request_sent)
+            try dictSerializer.serialize(field: Field.notifications, value: notifications)
         }
     }
 }
@@ -1256,8 +1257,8 @@ struct UserEntities: Decodable, Encodable {
     }
 }
 
-extension UserEntities: JSONDecodable {
-    enum Field: Int, JSONOptimizedCodingField {
+extension UserEntities: JSONDeserializable {
+    enum Field: Int, JSONOptimizedSerializationField, JSONOptimizedDeserializationField {
         case url
         case description
         
@@ -1269,33 +1270,33 @@ extension UserEntities: JSONDecodable {
             }
         }
         
-        static func field(for key: UTF8Span) throws(CodingError.Decoding) -> Field {
+        static func field(for key: UTF8Span) throws(DeserializationError) -> Field {
             switch UTF8SpanComparator(key) {
             case "url": .url
             case "description": .description
-            default: throw CodingError.unknownKey(key)
+            default: throw DeserializationError.unknownKey(key)
             }
         }
     }
     
-    //    @_specialize(where D == JSONParserDecoder)
-    //    @_specialize(where D == JSONPrimitiveDecoder)
-    static func decode<D: JSONDecoderProtocol & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-        try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
+    //    @_specialize(where D == JSONParserDeserializer)
+    //    @_specialize(where D == JSONPrimitiveDeserializer)
+    static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
             var urls: UserUrl?
             var description: UserEntitiesDescription?
 
             var field: Field?
-            try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                field = try keyDecoder.decode(Field.self)
-            } andValue: { valueDecoder throws(CodingError.Decoding) in
+            try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                field = try keyDeserializer.deserialize(Field.self)
+            } andValue: { valueDeserializer throws(DeserializationError) in
                 switch field! {
-                case .url: urls = try valueDecoder.decode(UserUrl?.self)
-                case .description: description = try valueDecoder.decode(UserEntitiesDescription.self)
+                case .url: urls = try valueDeserializer.deserialize(UserUrl?.self)
+                case .description: description = try valueDeserializer.deserialize(UserEntitiesDescription.self)
                 }
             }
             guard let description else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return UserEntities(url: urls, description: description)
         }
@@ -1303,11 +1304,11 @@ extension UserEntities: JSONDecodable {
 
 }
 
-extension UserEntities: JSONEncodable {
-    func encode(to encoder: inout JSONDirectEncoder) throws(CodingError.Encoding) {
-        try encoder.encodeDictionary { dictEncoder throws(CodingError.Encoding) in
-            try dictEncoder.encode(field: Field.url, value: url)
-            try dictEncoder.encode(field: Field.description, value: description)
+extension UserEntities: JSONSerializable {
+    func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {
+        try serializer.serializeDictionary { dictSerializer throws(SerializationError) in
+            try dictSerializer.serialize(field: Field.url, value: url)
+            try dictSerializer.serialize(field: Field.description, value: description)
         }
     }
 }
@@ -1321,8 +1322,8 @@ struct UserUrl: Decodable, Encodable {
     }
 }
 
-extension UserUrl: JSONDecodable {
-    enum Field: Int, JSONOptimizedCodingField {
+extension UserUrl: JSONDeserializable {
+    enum Field: Int, JSONOptimizedSerializationField, JSONOptimizedDeserializationField {
         case urls
         case unknown
         
@@ -1334,7 +1335,7 @@ extension UserUrl: JSONDecodable {
             }
         }
         
-        static func field(for key: UTF8Span) throws(CodingError.Decoding) -> Field {
+        static func field(for key: UTF8Span) throws(DeserializationError) -> Field {
             switch UTF8SpanComparator(key) {
             case "urls": .urls
             default: .unknown
@@ -1342,34 +1343,34 @@ extension UserUrl: JSONDecodable {
         }
     }
     
-    //    @_specialize(where D == JSONParserDecoder)
-    //    @_specialize(where D == JSONPrimitiveDecoder)
-    static func decode<D: JSONDecoderProtocol & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-        try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
+    //    @_specialize(where D == JSONParserDeserializer)
+    //    @_specialize(where D == JSONPrimitiveDeserializer)
+    static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
             var urls: [Url]?
             
             var field: Field = .unknown
-            try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                field = try keyDecoder.decode(Field.self)
-            } andValue: { valueDecoder throws(CodingError.Decoding) in
+            try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                field = try keyDeserializer.deserialize(Field.self)
+            } andValue: { valueDeserializer throws(DeserializationError) in
                 switch field {
-                case .urls: urls = try valueDecoder.decode([Url].self)
+                case .urls: urls = try valueDeserializer.deserialize([Url].self)
                 default:
                     break
                 }
             }
             guard let urls else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return UserUrl(urls: urls)
         }
     }
 }
 
-extension UserUrl: JSONEncodable {
-    func encode(to encoder: inout JSONDirectEncoder) throws(CodingError.Encoding) {
-        try encoder.encodeDictionary { dictEncoder throws(CodingError.Encoding) in
-            try dictEncoder.encode(field: Field.urls, value: urls)
+extension UserUrl: JSONSerializable {
+    func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {
+        try serializer.serializeDictionary { dictSerializer throws(SerializationError) in
+            try dictSerializer.serialize(field: Field.urls, value: urls)
         }
     }
 }
@@ -1388,8 +1389,8 @@ struct Url: Decodable, Encodable {
     }
 }
 
-extension Url: JSONDecodable {
-    enum Field: Int, JSONOptimizedCodingField {
+extension Url: JSONDeserializable {
+    enum Field: Int, JSONOptimizedSerializationField, JSONOptimizedDeserializationField {
         case url
         case expanded_url
         case display_url
@@ -1407,7 +1408,7 @@ extension Url: JSONDecodable {
             }
         }
         
-        static func field(for key: UTF8Span) throws(CodingError.Decoding) -> Field {
+        static func field(for key: UTF8Span) throws(DeserializationError) -> Field {
             switch UTF8SpanComparator(key) {
             case "url": .url
             case "expanded_url": .expanded_url
@@ -1418,43 +1419,43 @@ extension Url: JSONDecodable {
         }
     }
     
-    //    @_specialize(where D == JSONParserDecoder)
-    //    @_specialize(where D == JSONPrimitiveDecoder)
-    static func decode<D: JSONDecoderProtocol & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-        try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
+    //    @_specialize(where D == JSONParserDeserializer)
+    //    @_specialize(where D == JSONPrimitiveDeserializer)
+    static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
             var url: String?
             var expanded_url: String?
             var display_url: String?
             var indices: Indices?
             
             var field: Field = .unknown
-            try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                field = try keyDecoder.decode(Field.self)
-            } andValue: { valueDecoder throws(CodingError.Decoding) in
+            try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                field = try keyDeserializer.deserialize(Field.self)
+            } andValue: { valueDeserializer throws(DeserializationError) in
                 switch field {
-                case .url: url = try valueDecoder.decode(String.self)
-                case .expanded_url: expanded_url = try valueDecoder.decode(String.self)
-                case .display_url: display_url = try valueDecoder.decode(String.self)
-                case .indices: indices = try valueDecoder.decode(Indices.self)
+                case .url: url = try valueDeserializer.deserialize(String.self)
+                case .expanded_url: expanded_url = try valueDeserializer.deserialize(String.self)
+                case .display_url: display_url = try valueDeserializer.deserialize(String.self)
+                case .indices: indices = try valueDeserializer.deserialize(Indices.self)
                 default:
                     break
                 }
             }
             guard let url, let expanded_url, let display_url, let indices else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return Url(url: url, expanded_url: expanded_url, display_url: display_url, indices: indices)
         }
     }
 }
 
-extension Url: JSONEncodable {
-    func encode(to encoder: inout JSONDirectEncoder) throws(CodingError.Encoding) {
-        try encoder.encodeDictionary { dictEncoder throws(CodingError.Encoding) in
-            try dictEncoder.encode(field: Field.url, value: url)
-            try dictEncoder.encode(field: Field.expanded_url, value: expanded_url)
-            try dictEncoder.encode(field: Field.display_url, value: display_url)
-            try dictEncoder.encode(field: Field.indices, value: indices)
+extension Url: JSONSerializable {
+    func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {
+        try serializer.serializeDictionary { dictSerializer throws(SerializationError) in
+            try dictSerializer.serialize(field: Field.url, value: url)
+            try dictSerializer.serialize(field: Field.expanded_url, value: expanded_url)
+            try dictSerializer.serialize(field: Field.display_url, value: display_url)
+            try dictSerializer.serialize(field: Field.indices, value: indices)
         }
     }
 }
@@ -1467,8 +1468,8 @@ struct UserEntitiesDescription: Decodable, Encodable {
     }
 }
 
-extension UserEntitiesDescription: JSONDecodable {
-    enum Field: Int, JSONOptimizedCodingField {
+extension UserEntitiesDescription: JSONDeserializable {
+    enum Field: Int, JSONOptimizedSerializationField, JSONOptimizedDeserializationField {
         case urls
         case unknown
         
@@ -1480,7 +1481,7 @@ extension UserEntitiesDescription: JSONDecodable {
             }
         }
         
-        static func field(for key: UTF8Span) throws(CodingError.Decoding) -> Field {
+        static func field(for key: UTF8Span) throws(DeserializationError) -> Field {
             switch UTF8SpanComparator(key) {
             case "urls": .urls
             default: .unknown
@@ -1488,34 +1489,34 @@ extension UserEntitiesDescription: JSONDecodable {
         }
     }
     
-    //    @_specialize(where D == JSONParserDecoder)
-    //    @_specialize(where D == JSONPrimitiveDecoder)
-    static func decode<D: JSONDecoderProtocol & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-        try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
+    //    @_specialize(where D == JSONParserDeserializer)
+    //    @_specialize(where D == JSONPrimitiveDeserializer)
+    static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
             var urls: [Url]?
             
             var field: Field = .unknown
-            try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                field = try keyDecoder.decode(Field.self)
-            } andValue: { valueDecoder throws(CodingError.Decoding) in
+            try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                field = try keyDeserializer.deserialize(Field.self)
+            } andValue: { valueDeserializer throws(DeserializationError) in
                 switch field {
-                case .urls: urls = try valueDecoder.decode([Url].self)
+                case .urls: urls = try valueDeserializer.deserialize([Url].self)
                 default:
                     break
                 }
             }
             guard let urls else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return UserEntitiesDescription(urls: urls)
         }
     }
 }
 
-extension UserEntitiesDescription: JSONEncodable {
-    func encode(to encoder: inout JSONDirectEncoder) throws(CodingError.Encoding) {
-        try encoder.encodeDictionary { dictEncoder throws(CodingError.Encoding) in
-            try dictEncoder.encode(field: Field.urls, value: urls)
+extension UserEntitiesDescription: JSONSerializable {
+    func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {
+        try serializer.serializeDictionary { dictSerializer throws(SerializationError) in
+            try dictSerializer.serialize(field: Field.urls, value: urls)
         }
     }
 }
@@ -1536,8 +1537,8 @@ struct StatusEntities: Decodable, Encodable {
     }
 }
 
-extension StatusEntities: JSONDecodable {
-    enum Field: Int, JSONOptimizedCodingField {
+extension StatusEntities: JSONDeserializable {
+    enum Field: Int, JSONOptimizedSerializationField, JSONOptimizedDeserializationField {
         case hashtags
         case symbols
         case urls
@@ -1557,7 +1558,7 @@ extension StatusEntities: JSONDecodable {
             }
         }
         
-        static func field(for key: UTF8Span) throws(CodingError.Decoding) -> Field {
+        static func field(for key: UTF8Span) throws(DeserializationError) -> Field {
             switch UTF8SpanComparator(key) {
             case "hashtags": .hashtags
             case "symbols": .symbols
@@ -1578,38 +1579,38 @@ extension StatusEntities: JSONDecodable {
         var media: Exclusive<[Media]>?
 
         @inline(__always)
-        @_lifetime(copy structDecoder)
-        init(structDecoder: JSONParserDecoder.StructDecoder) { }
+        @_lifetime(copy structDeserializer)
+        init(structDeserializer: JSONParserDeserializer.StructDeserializer) { }
         
         @inline(__always)
         @_lifetime(self: copy self)
-        mutating func tryExpectedOrder(using structDecoder: inout JSONParserDecoder.StructDecoder) throws(CodingError.Decoding) {
+        mutating func tryExpectedOrder(using structDeserializer: inout JSONParserDeserializer.StructDeserializer) throws(DeserializationError) {
             var inOrder = true
-            try structDecoder.decodeExpectedOrderField(Field.hashtags, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.hashtags = Exclusive(try vd.decode([Hashtag].self)) }
-            try structDecoder.decodeExpectedOrderField(Field.symbols, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.symbols = Exclusive(try vd.decode([String].self)) }
-            try structDecoder.decodeExpectedOrderField(Field.urls, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.urls = Exclusive(try vd.decode([Url].self)) }
-            try structDecoder.decodeExpectedOrderField(Field.user_mentions, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.user_mentions = Exclusive(try vd.decode([UserMention].self)) }
-            try structDecoder.decodeExpectedOrderField(Field.media, inOrder: &inOrder, required: false) { vd throws(CodingError.Decoding) in self.media = try vd.decode([Media]?.self).exclusive() }
+            try structDeserializer.deserializeExpectedOrderField(Field.hashtags, inOrder: &inOrder) { vd throws(DeserializationError) in self.hashtags = Exclusive(try vd.deserialize([Hashtag].self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.symbols, inOrder: &inOrder) { vd throws(DeserializationError) in self.symbols = Exclusive(try vd.deserialize([String].self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.urls, inOrder: &inOrder) { vd throws(DeserializationError) in self.urls = Exclusive(try vd.deserialize([Url].self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.user_mentions, inOrder: &inOrder) { vd throws(DeserializationError) in self.user_mentions = Exclusive(try vd.deserialize([UserMention].self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.media, inOrder: &inOrder, required: false) { vd throws(DeserializationError) in self.media = try vd.deserialize([Media]?.self).exclusive() }
             
             if !inOrder {
                 var field: Field = .unknown
-                try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                    field = try keyDecoder.decode(Field.self)
-                } andValue: { valueDecoder throws(CodingError.Decoding) in
-                    _ = try self.accept(field: field, decoder: &valueDecoder)
+                try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                    field = try keyDeserializer.deserialize(Field.self)
+                } andValue: { valueDeserializer throws(DeserializationError) in
+                    _ = try self.accept(field: field, deserializer: &valueDeserializer)
                 }
             }
         }
         
         @inline(never)
         @_lifetime(self: copy self)
-        mutating func accept(field: Field, decoder valueDecoder: inout JSONParserDecoder) throws(CodingError.Decoding) -> Bool {
+        mutating func accept(field: Field, deserializer valueDeserializer: inout JSONParserDeserializer) throws(DeserializationError) -> Bool {
             switch field {
-            case .hashtags: hashtags = Exclusive(try valueDecoder.decode([Hashtag].self))
-            case .symbols: symbols = Exclusive(try valueDecoder.decode([String].self))
-            case .urls: urls = Exclusive(try valueDecoder.decode([Url].self))
-            case .user_mentions: user_mentions = Exclusive(try valueDecoder.decode([UserMention].self))
-            case .media: media = try valueDecoder.decode([Media]?.self).exclusive()
+            case .hashtags: hashtags = Exclusive(try valueDeserializer.deserialize([Hashtag].self))
+            case .symbols: symbols = Exclusive(try valueDeserializer.deserialize([String].self))
+            case .urls: urls = Exclusive(try valueDeserializer.deserialize([Url].self))
+            case .user_mentions: user_mentions = Exclusive(try valueDeserializer.deserialize([UserMention].self))
+            case .media: media = try valueDeserializer.deserialize([Media]?.self).exclusive()
             default:
                 return false
             }
@@ -1617,25 +1618,25 @@ extension StatusEntities: JSONDecodable {
         }
         
         @inline(__always)
-        consuming func build() throws(CodingError.Decoding) -> StatusEntities {
+        consuming func build() throws(DeserializationError) -> StatusEntities {
             guard let hashtags, let symbols, let urls, let user_mentions else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return StatusEntities(hashtags: hashtags.take(), symbols: symbols.take(), urls: urls.take(), user_mentions: user_mentions.take(), media: media?.take())
         }
     }
 
-    //    @_specialize(where D == JSONParserDecoder)
-    //    @_specialize(where D == JSONPrimitiveDecoder)
-    static func decode<D: JSONDecoderProtocol & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-        if D.self == JSONParserDecoder.self {
-            var parserDecoder = decoder as! JSONParserDecoder
-            let result = try decode(from: &parserDecoder)
-            decoder = parserDecoder as! D
+    //    @_specialize(where D == JSONParserDeserializer)
+    //    @_specialize(where D == JSONPrimitiveDeserializer)
+    static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        if D.self == JSONParserDeserializer.self {
+            var parserDeserializer = deserializer as! JSONParserDeserializer
+            let result = try deserialize(from: &parserDeserializer)
+            deserializer = parserDeserializer as! D
             return result
         }
         
-        return try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
+        return try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
             var hashtags: [Hashtag]?
             var symbols: [String]?
             var urls: [Url]?
@@ -1643,43 +1644,43 @@ extension StatusEntities: JSONDecodable {
             var media: [Media]?
             
             var field: Field = .unknown
-            try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                field = try keyDecoder.decode(Field.self)
-            } andValue: { valueDecoder throws(CodingError.Decoding) in
+            try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                field = try keyDeserializer.deserialize(Field.self)
+            } andValue: { valueDeserializer throws(DeserializationError) in
                 switch field {
-                case .hashtags: hashtags = try valueDecoder.decode([Hashtag].self)
-                case .symbols: symbols = try valueDecoder.decode([String].self)
-                case .urls: urls = try valueDecoder.decode([Url].self)
-                case .user_mentions: user_mentions = try valueDecoder.decode([UserMention].self)
-                case .media: media = try valueDecoder.decode([Media]?.self)
+                case .hashtags: hashtags = try valueDeserializer.deserialize([Hashtag].self)
+                case .symbols: symbols = try valueDeserializer.deserialize([String].self)
+                case .urls: urls = try valueDeserializer.deserialize([Url].self)
+                case .user_mentions: user_mentions = try valueDeserializer.deserialize([UserMention].self)
+                case .media: media = try valueDeserializer.deserialize([Media]?.self)
                 default:
                     break
                 }
             }
             guard let hashtags, let symbols, let urls, let user_mentions else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return StatusEntities(hashtags: hashtags, symbols: symbols, urls: urls, user_mentions: user_mentions, media: media)
         }
     }
     
-    static func decode(from decoder: inout JSONParserDecoder) throws(CodingError.Decoding) -> Self {
-        try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
-            var builder = JSONBuilder(structDecoder: structDecoder)
-            try builder.tryExpectedOrder(using: &structDecoder)
+    static func deserialize(from deserializer: inout JSONParserDeserializer) throws(DeserializationError) -> Self {
+        try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
+            var builder = JSONBuilder(structDeserializer: structDeserializer)
+            try builder.tryExpectedOrder(using: &structDeserializer)
             return try builder.build()
         }
     }
 }
 
-extension StatusEntities: JSONEncodable {
-    func encode(to encoder: inout JSONDirectEncoder) throws(CodingError.Encoding) {
-        try encoder.encodeDictionary { dictEncoder throws(CodingError.Encoding) in
-            try dictEncoder.encode(field: Field.hashtags, value: hashtags)
-            try dictEncoder.encode(field: Field.symbols, value: symbols)
-            try dictEncoder.encode(field: Field.urls, value: urls)
-            try dictEncoder.encode(field: Field.user_mentions, value: user_mentions)
-            try dictEncoder.encode(field: Field.media, value: media)
+extension StatusEntities: JSONSerializable {
+    func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {
+        try serializer.serializeDictionary { dictSerializer throws(SerializationError) in
+            try dictSerializer.serialize(field: Field.hashtags, value: hashtags)
+            try dictSerializer.serialize(field: Field.symbols, value: symbols)
+            try dictSerializer.serialize(field: Field.urls, value: urls)
+            try dictSerializer.serialize(field: Field.user_mentions, value: user_mentions)
+            try dictSerializer.serialize(field: Field.media, value: media)
         }
     }
 }
@@ -1695,8 +1696,8 @@ struct Hashtag: Decodable, Encodable {
     }
 }
 
-extension Hashtag: JSONDecodable {
-    enum Field: Int, JSONOptimizedCodingField {
+extension Hashtag: JSONDeserializable {
+    enum Field: Int, JSONOptimizedSerializationField, JSONOptimizedDeserializationField {
         case text
         case indices
         case unknown
@@ -1710,7 +1711,7 @@ extension Hashtag: JSONDecodable {
             }
         }
         
-        static func field(for key: UTF8Span) throws(CodingError.Decoding) -> Field {
+        static func field(for key: UTF8Span) throws(DeserializationError) -> Field {
             switch UTF8SpanComparator(key) {
             case "text": .text
             case "indices": .indices
@@ -1719,36 +1720,36 @@ extension Hashtag: JSONDecodable {
         }
     }
     
-    //    @_specialize(where D == JSONParserDecoder)
-    //    @_specialize(where D == JSONPrimitiveDecoder)
-    static func decode<D: JSONDecoderProtocol & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-        try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
+    //    @_specialize(where D == JSONParserDeserializer)
+    //    @_specialize(where D == JSONPrimitiveDeserializer)
+    static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
             var text: String?
             var indices: Indices?
 
             var field: Field = .unknown
-            try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                field = try keyDecoder.decode(Field.self)
-            } andValue: { valueDecoder throws(CodingError.Decoding) in
+            try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                field = try keyDeserializer.deserialize(Field.self)
+            } andValue: { valueDeserializer throws(DeserializationError) in
                 switch field {
-                case .text: text = try valueDecoder.decode(String.self)
-                case .indices: indices = try valueDecoder.decode(Indices.self)
+                case .text: text = try valueDeserializer.deserialize(String.self)
+                case .indices: indices = try valueDeserializer.deserialize(Indices.self)
                 default: break
                 }
             }
             guard let text, let indices else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return Hashtag(text: text, indices: indices)
         }
     }
 }
 
-extension Hashtag: JSONEncodable {
-    func encode(to encoder: inout JSONDirectEncoder) throws(CodingError.Encoding) {
-        try encoder.encodeDictionary { dictEncoder throws(CodingError.Encoding) in
-            try dictEncoder.encode(field: Field.text, value: text)
-            try dictEncoder.encode(field: Field.indices, value: indices)
+extension Hashtag: JSONSerializable {
+    func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {
+        try serializer.serializeDictionary { dictSerializer throws(SerializationError) in
+            try dictSerializer.serialize(field: Field.text, value: text)
+            try dictSerializer.serialize(field: Field.indices, value: indices)
         }
     }
 }
@@ -1769,8 +1770,8 @@ struct UserMention: Decodable, Encodable {
     }
 }
 
-extension UserMention: JSONDecodable {
-    enum Field: Int, JSONOptimizedCodingField {
+extension UserMention: JSONDeserializable {
+    enum Field: Int, JSONOptimizedSerializationField, JSONOptimizedDeserializationField {
         case screen_name
         case name
         case id
@@ -1790,7 +1791,7 @@ extension UserMention: JSONDecodable {
             }
         }
         
-        static func field(for key: UTF8Span) throws(CodingError.Decoding) -> Field {
+        static func field(for key: UTF8Span) throws(DeserializationError) -> Field {
             switch UTF8SpanComparator(key) {
             case "screen_name": .screen_name
             case "name": .name
@@ -1802,10 +1803,10 @@ extension UserMention: JSONDecodable {
         }
     }
     
-//    @_specialize(where D == JSONParserDecoder)
-//    @_specialize(where D == JSONPrimitiveDecoder)
-    static func decode<D: JSONDecoderProtocol & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-        try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
+//    @_specialize(where D == JSONParserDeserializer)
+//    @_specialize(where D == JSONPrimitiveDeserializer)
+    static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
             var screen_name: String?
             var name: String?
             var id: ShortId?
@@ -1813,34 +1814,34 @@ extension UserMention: JSONDecodable {
             var indices: Indices?
 
             var field: Field = .unknown
-            try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                field = try keyDecoder.decode(Field.self)
-            } andValue: { valueDecoder throws(CodingError.Decoding) in
+            try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                field = try keyDeserializer.deserialize(Field.self)
+            } andValue: { valueDeserializer throws(DeserializationError) in
                 switch field {
-                case .screen_name: screen_name = try valueDecoder.decode(String.self)
-                case .name: name = try valueDecoder.decode(String.self)
-                case .id: id = try valueDecoder.decode(ShortId.self)
-                case .id_str: id_str = try valueDecoder.decode(IntString<ShortId>.self)
-                case .indices: indices = try valueDecoder.decode(Indices.self)
+                case .screen_name: screen_name = try valueDeserializer.deserialize(String.self)
+                case .name: name = try valueDeserializer.deserialize(String.self)
+                case .id: id = try valueDeserializer.deserialize(ShortId.self)
+                case .id_str: id_str = try valueDeserializer.deserialize(IntString<ShortId>.self)
+                case .indices: indices = try valueDeserializer.deserialize(Indices.self)
                 default: break
                 }
             }
             guard let screen_name, let name, let id, let id_str, let indices else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return UserMention(screen_name: screen_name, name: name, id: id, id_str: id_str, indices: indices)
         }
     }
 }
 
-extension UserMention: JSONEncodable {
-    func encode(to encoder: inout JSONDirectEncoder) throws(CodingError.Encoding) {
-        try encoder.encodeDictionary { dictEncoder throws(CodingError.Encoding) in
-            try dictEncoder.encode(field: Field.screen_name, value: screen_name)
-            try dictEncoder.encode(field: Field.name, value: name)
-            try dictEncoder.encode(field: Field.id, value: id)
-            try dictEncoder.encode(field: Field.id_str, value: id_str)
-            try dictEncoder.encode(field: Field.indices, value: indices)
+extension UserMention: JSONSerializable {
+    func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {
+        try serializer.serializeDictionary { dictSerializer throws(SerializationError) in
+            try dictSerializer.serialize(field: Field.screen_name, value: screen_name)
+            try dictSerializer.serialize(field: Field.name, value: name)
+            try dictSerializer.serialize(field: Field.id, value: id)
+            try dictSerializer.serialize(field: Field.id_str, value: id_str)
+            try dictSerializer.serialize(field: Field.indices, value: indices)
         }
     }
 }
@@ -1875,8 +1876,8 @@ struct Media: Decodable, Encodable {
     }
 }
 
-extension Media: JSONDecodable {
-    enum Field: Int, JSONOptimizedDecodingField {
+extension Media: JSONDeserializable {
+    enum Field: Int, JSONOptimizedDeserializationField {
         case id
         case id_str
         case indices
@@ -1910,7 +1911,7 @@ extension Media: JSONDecodable {
             }
         }
         
-        static func field(for key: UTF8Span) throws(CodingError.Decoding) -> Field {
+        static func field(for key: UTF8Span) throws(DeserializationError) -> Field {
             switch UTF8SpanComparator(key) {
             case "id": .id
             case "id_str": .id_str
@@ -1945,52 +1946,52 @@ extension Media: JSONDecodable {
         var source_status_id_str: IntString<LongId>?
 
         @inline(__always)
-        @_lifetime(copy structDecoder)
-        init(structDecoder: JSONParserDecoder.StructDecoder) { }
+        @_lifetime(copy structDeserializer)
+        init(structDeserializer: JSONParserDeserializer.StructDeserializer) { }
         
         @inline(__always)
         @_lifetime(self: copy self)
-        mutating func tryExpectedOrder(using structDecoder: inout JSONParserDecoder.StructDecoder) throws(CodingError.Decoding) {
+        mutating func tryExpectedOrder(using structDeserializer: inout JSONParserDeserializer.StructDeserializer) throws(DeserializationError) {
             var inOrder = true
-            try structDecoder.decodeExpectedOrderField(Field.id, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.id = try vd.decode(LongId.self) }
-            try structDecoder.decodeExpectedOrderField(Field.id_str, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.id_str = try vd.decode(IntString<LongId>.self) }
-            try structDecoder.decodeExpectedOrderField(Field.indices, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.indices = try vd.decode(Indices.self) }
-            try structDecoder.decodeExpectedOrderField(Field.media_url, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.media_url = Exclusive(try vd.decode(String.self)) }
-            try structDecoder.decodeExpectedOrderField(Field.media_url_https, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.media_url_https = Exclusive(try vd.decode(String.self)) }
-            try structDecoder.decodeExpectedOrderField(Field.url, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.url = Exclusive(try vd.decode(String.self)) }
-            try structDecoder.decodeExpectedOrderField(Field.display_url, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.display_url = Exclusive(try vd.decode(String.self)) }
-            try structDecoder.decodeExpectedOrderField(Field.expanded_url, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.expanded_url = Exclusive(try vd.decode(String.self)) }
-            try structDecoder.decodeExpectedOrderField(Field.type, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.type = Exclusive(try vd.decode(String.self)) }
-            try structDecoder.decodeExpectedOrderField(Field.sizes, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.sizes = try vd.decode(Sizes.self) }
-            try structDecoder.decodeExpectedOrderField(Field.source_status_id, inOrder: &inOrder, required: false) { vd throws(CodingError.Decoding) in self.source_status_id = try vd.decode(LongId?.self) }
-            try structDecoder.decodeExpectedOrderField(Field.source_status_id_str, inOrder: &inOrder, required: false) { vd throws(CodingError.Decoding) in self.source_status_id_str = try vd.decode(IntString<LongId>?.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.id, inOrder: &inOrder) { vd throws(DeserializationError) in self.id = try vd.deserialize(LongId.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.id_str, inOrder: &inOrder) { vd throws(DeserializationError) in self.id_str = try vd.deserialize(IntString<LongId>.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.indices, inOrder: &inOrder) { vd throws(DeserializationError) in self.indices = try vd.deserialize(Indices.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.media_url, inOrder: &inOrder) { vd throws(DeserializationError) in self.media_url = Exclusive(try vd.deserialize(String.self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.media_url_https, inOrder: &inOrder) { vd throws(DeserializationError) in self.media_url_https = Exclusive(try vd.deserialize(String.self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.url, inOrder: &inOrder) { vd throws(DeserializationError) in self.url = Exclusive(try vd.deserialize(String.self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.display_url, inOrder: &inOrder) { vd throws(DeserializationError) in self.display_url = Exclusive(try vd.deserialize(String.self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.expanded_url, inOrder: &inOrder) { vd throws(DeserializationError) in self.expanded_url = Exclusive(try vd.deserialize(String.self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.type, inOrder: &inOrder) { vd throws(DeserializationError) in self.type = Exclusive(try vd.deserialize(String.self)) }
+            try structDeserializer.deserializeExpectedOrderField(Field.sizes, inOrder: &inOrder) { vd throws(DeserializationError) in self.sizes = try vd.deserialize(Sizes.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.source_status_id, inOrder: &inOrder, required: false) { vd throws(DeserializationError) in self.source_status_id = try vd.deserialize(LongId?.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.source_status_id_str, inOrder: &inOrder, required: false) { vd throws(DeserializationError) in self.source_status_id_str = try vd.deserialize(IntString<LongId>?.self) }
             
             if !inOrder {
                 var field: Field = .unknown
-                try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                    field = try keyDecoder.decode(Field.self)
-                } andValue: { valueDecoder throws(CodingError.Decoding) in
-                    _ = try self.accept(field: field, decoder: &valueDecoder)
+                try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                    field = try keyDeserializer.deserialize(Field.self)
+                } andValue: { valueDeserializer throws(DeserializationError) in
+                    _ = try self.accept(field: field, deserializer: &valueDeserializer)
                 }
             }
         }
         
         @inline(never)
         @_lifetime(self: copy self)
-        mutating func accept(field: Field, decoder valueDecoder: inout JSONParserDecoder) throws(CodingError.Decoding) -> Bool {
+        mutating func accept(field: Field, deserializer valueDeserializer: inout JSONParserDeserializer) throws(DeserializationError) -> Bool {
             switch field {
-            case .id: id = try valueDecoder.decode(LongId.self)
-            case .id_str: id_str = try valueDecoder.decode(IntString<LongId>.self)
-            case .indices: indices = try valueDecoder.decode(Indices.self)
-            case .media_url: media_url = Exclusive(try valueDecoder.decode(String.self))
-            case .media_url_https: media_url_https = Exclusive(try valueDecoder.decode(String.self))
-            case .url: url = Exclusive(try valueDecoder.decode(String.self))
-            case .display_url: display_url = Exclusive(try valueDecoder.decode(String.self))
-            case .expanded_url: expanded_url = Exclusive(try valueDecoder.decode(String.self))
-            case .type: type = Exclusive(try valueDecoder.decode(String.self))
-            case .sizes: sizes = try valueDecoder.decode(Sizes.self)
-            case .source_status_id: source_status_id = try valueDecoder.decode(LongId?.self)
-            case .source_status_id_str: source_status_id_str = try valueDecoder.decode(IntString<LongId>?.self)
+            case .id: id = try valueDeserializer.deserialize(LongId.self)
+            case .id_str: id_str = try valueDeserializer.deserialize(IntString<LongId>.self)
+            case .indices: indices = try valueDeserializer.deserialize(Indices.self)
+            case .media_url: media_url = Exclusive(try valueDeserializer.deserialize(String.self))
+            case .media_url_https: media_url_https = Exclusive(try valueDeserializer.deserialize(String.self))
+            case .url: url = Exclusive(try valueDeserializer.deserialize(String.self))
+            case .display_url: display_url = Exclusive(try valueDeserializer.deserialize(String.self))
+            case .expanded_url: expanded_url = Exclusive(try valueDeserializer.deserialize(String.self))
+            case .type: type = Exclusive(try valueDeserializer.deserialize(String.self))
+            case .sizes: sizes = try valueDeserializer.deserialize(Sizes.self)
+            case .source_status_id: source_status_id = try valueDeserializer.deserialize(LongId?.self)
+            case .source_status_id_str: source_status_id_str = try valueDeserializer.deserialize(IntString<LongId>?.self)
             default:
                 //                        print("Unknown key: \(key)")
                 return false
@@ -1999,25 +2000,25 @@ extension Media: JSONDecodable {
         }
         
         @inline(__always)
-        consuming func build() throws(CodingError.Decoding) -> Media {
+        consuming func build() throws(DeserializationError) -> Media {
             guard let id, let id_str, let indices, let media_url, let media_url_https, let url, let display_url, let expanded_url, let type, let sizes else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return Media(id: id, id_str: id_str, indices: indices, media_url: media_url.take(), media_url_https: media_url_https.take(), url: url.take(), display_url: display_url.take(), expanded_url: expanded_url.take(), type: type.take(), sizes: sizes, source_status_id: source_status_id, source_status_id_str: source_status_id_str)
         }
     }
 
-    //    @_specialize(where D == JSONParserDecoder)
-    //    @_specialize(where D == JSONPrimitiveDecoder)
-    static func decode<D: JSONDecoderProtocol & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-        if D.self == JSONParserDecoder.self {
-            var parserDecoder = decoder as! JSONParserDecoder
-            let result = try decode(from: &parserDecoder)
-            decoder = parserDecoder as! D
+    //    @_specialize(where D == JSONParserDeserializer)
+    //    @_specialize(where D == JSONPrimitiveDeserializer)
+    static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        if D.self == JSONParserDeserializer.self {
+            var parserDeserializer = deserializer as! JSONParserDeserializer
+            let result = try deserialize(from: &parserDeserializer)
+            deserializer = parserDeserializer as! D
             return result
         }
         
-        return try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
+        return try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
             var id: LongId?
             var id_str: IntString<LongId>?
             var indices: Indices?
@@ -2032,57 +2033,57 @@ extension Media: JSONDecodable {
             var source_status_id_str: IntString<LongId>?
             
             var field: Field = .unknown
-            try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                field = try keyDecoder.decode(Field.self)
-            } andValue: { valueDecoder throws(CodingError.Decoding) in
+            try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                field = try keyDeserializer.deserialize(Field.self)
+            } andValue: { valueDeserializer throws(DeserializationError) in
                 switch field {
-                case .id: id = try valueDecoder.decode(LongId.self)
-                case .id_str: id_str = try valueDecoder.decode(IntString<LongId>.self)
-                case .indices: indices = try valueDecoder.decode(Indices.self)
-                case .media_url: media_url = try valueDecoder.decode(String.self)
-                case .media_url_https: media_url_https = try valueDecoder.decode(String.self)
-                case .url: url = try valueDecoder.decode(String.self)
-                case .display_url: display_url = try valueDecoder.decode(String.self)
-                case .expanded_url: expanded_url = try valueDecoder.decode(String.self)
-                case .type: type = try valueDecoder.decode(String.self)
-                case .sizes: sizes = try valueDecoder.decode(Sizes.self)
-                case .source_status_id: source_status_id = try valueDecoder.decode(LongId?.self)
-                case .source_status_id_str: source_status_id_str = try valueDecoder.decode(IntString<LongId>?.self)
+                case .id: id = try valueDeserializer.deserialize(LongId.self)
+                case .id_str: id_str = try valueDeserializer.deserialize(IntString<LongId>.self)
+                case .indices: indices = try valueDeserializer.deserialize(Indices.self)
+                case .media_url: media_url = try valueDeserializer.deserialize(String.self)
+                case .media_url_https: media_url_https = try valueDeserializer.deserialize(String.self)
+                case .url: url = try valueDeserializer.deserialize(String.self)
+                case .display_url: display_url = try valueDeserializer.deserialize(String.self)
+                case .expanded_url: expanded_url = try valueDeserializer.deserialize(String.self)
+                case .type: type = try valueDeserializer.deserialize(String.self)
+                case .sizes: sizes = try valueDeserializer.deserialize(Sizes.self)
+                case .source_status_id: source_status_id = try valueDeserializer.deserialize(LongId?.self)
+                case .source_status_id_str: source_status_id_str = try valueDeserializer.deserialize(IntString<LongId>?.self)
                 default: break
                 }
             }
             
             guard let id, let id_str, let indices, let media_url, let media_url_https, let url, let display_url, let expanded_url, let type, let sizes else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return Media(id: id, id_str: id_str, indices: indices, media_url: media_url, media_url_https: media_url_https, url: url, display_url: display_url, expanded_url: expanded_url, type: type, sizes: sizes, source_status_id: source_status_id, source_status_id_str: source_status_id_str)
         }
     }
     
-    static func decode(from decoder: inout JSONParserDecoder) throws(CodingError.Decoding) -> Self {
-        try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
-            var builder = JSONBuilder(structDecoder: structDecoder)
-            try builder.tryExpectedOrder(using: &structDecoder)
+    static func deserialize(from deserializer: inout JSONParserDeserializer) throws(DeserializationError) -> Self {
+        try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
+            var builder = JSONBuilder(structDeserializer: structDeserializer)
+            try builder.tryExpectedOrder(using: &structDeserializer)
             return try builder.build()
         }
     }
 }
 
-extension Media: JSONEncodable {
-    func encode(to encoder: inout JSONDirectEncoder) throws(CodingError.Encoding) {
-        try encoder.encodeDictionary { dictEncoder throws(CodingError.Encoding) in
-            try dictEncoder.encode(field: Field.id) { ve throws(CodingError.Encoding) in try ve.encode(id) }
-            try dictEncoder.encode(field: Field.id_str) { ve throws(CodingError.Encoding) in try ve.encode(id_str) }
-            try dictEncoder.encode(field: Field.indices) { ve throws(CodingError.Encoding) in try ve.encode(indices) }
-            try dictEncoder.encode(field: Field.media_url) { ve throws(CodingError.Encoding) in try ve.encode(media_url) }
-            try dictEncoder.encode(field: Field.media_url_https) { ve throws(CodingError.Encoding) in try ve.encode(media_url_https) }
-            try dictEncoder.encode(field: Field.url) { ve throws(CodingError.Encoding) in try ve.encode(url) }
-            try dictEncoder.encode(field: Field.display_url) { ve throws(CodingError.Encoding) in try ve.encode(display_url) }
-            try dictEncoder.encode(field: Field.expanded_url) { ve throws(CodingError.Encoding) in try ve.encode(expanded_url) }
-            try dictEncoder.encode(field: Field.type) { ve throws(CodingError.Encoding) in try ve.encode(type) }
-            try dictEncoder.encode(field: Field.sizes) { ve throws(CodingError.Encoding) in try ve.encode(sizes) }
-            try dictEncoder.encode(field: Field.source_status_id) { ve throws(CodingError.Encoding) in try ve.encode(source_status_id) }
-            try dictEncoder.encode(field: Field.source_status_id_str) { ve throws(CodingError.Encoding) in try ve.encode(source_status_id_str) }
+extension Media: JSONSerializable {
+    func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {
+        try serializer.serializeDictionary { dictSerializer throws(SerializationError) in
+            try dictSerializer.serialize(field: Field.id) { ve throws(SerializationError) in try ve.serialize(id) }
+            try dictSerializer.serialize(field: Field.id_str) { ve throws(SerializationError) in try ve.serialize(id_str) }
+            try dictSerializer.serialize(field: Field.indices) { ve throws(SerializationError) in try ve.serialize(indices) }
+            try dictSerializer.serialize(field: Field.media_url) { ve throws(SerializationError) in try ve.serialize(media_url) }
+            try dictSerializer.serialize(field: Field.media_url_https) { ve throws(SerializationError) in try ve.serialize(media_url_https) }
+            try dictSerializer.serialize(field: Field.url) { ve throws(SerializationError) in try ve.serialize(url) }
+            try dictSerializer.serialize(field: Field.display_url) { ve throws(SerializationError) in try ve.serialize(display_url) }
+            try dictSerializer.serialize(field: Field.expanded_url) { ve throws(SerializationError) in try ve.serialize(expanded_url) }
+            try dictSerializer.serialize(field: Field.type) { ve throws(SerializationError) in try ve.serialize(type) }
+            try dictSerializer.serialize(field: Field.sizes) { ve throws(SerializationError) in try ve.serialize(sizes) }
+            try dictSerializer.serialize(field: Field.source_status_id) { ve throws(SerializationError) in try ve.serialize(source_status_id) }
+            try dictSerializer.serialize(field: Field.source_status_id_str) { ve throws(SerializationError) in try ve.serialize(source_status_id_str) }
         }
     }
 }
@@ -2101,8 +2102,8 @@ struct Sizes: Codable, Equatable {
     }
 }
 
-extension Sizes: JSONDecodable {
-    enum Field: Int, JSONOptimizedCodingField {
+extension Sizes: JSONDeserializable {
+    enum Field: Int, JSONOptimizedSerializationField, JSONOptimizedDeserializationField {
         case medium
         case small
         case thumb
@@ -2118,52 +2119,52 @@ extension Sizes: JSONDecodable {
             }
         }
         
-        static func field(for key: UTF8Span) throws(CodingError.Decoding) -> Field {
+        static func field(for key: UTF8Span) throws(DeserializationError) -> Field {
             switch UTF8SpanComparator(key) {
             case "medium": .medium
             case "small": .small
             case "thumb": .thumb
             case "large": .large
-            default: throw CodingError.unknownKey(key)
+            default: throw DeserializationError.unknownKey(key)
             }
         }
     }
     
-    //    @_specialize(where D == JSONParserDecoder)
-    //    @_specialize(where D == JSONPrimitiveDecoder)
-    static func decode<D: JSONDecoderProtocol & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-        return try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
+    //    @_specialize(where D == JSONParserDeserializer)
+    //    @_specialize(where D == JSONPrimitiveDeserializer)
+    static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        return try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
             var medium: Size?
             var small: Size?
             var thumb: Size?
             var large: Size?
 
             var field: Field?
-            try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                field = try keyDecoder.decode(Field.self)
-            } andValue: { valueDecoder throws(CodingError.Decoding) in
+            try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                field = try keyDeserializer.deserialize(Field.self)
+            } andValue: { valueDeserializer throws(DeserializationError) in
                 switch field! {
-                case .medium: medium = try valueDecoder.decode(Size.self)
-                case .small: small = try valueDecoder.decode(Size.self)
-                case .thumb: thumb = try valueDecoder.decode(Size.self)
-                case .large: large = try valueDecoder.decode(Size.self)
+                case .medium: medium = try valueDeserializer.deserialize(Size.self)
+                case .small: small = try valueDeserializer.deserialize(Size.self)
+                case .thumb: thumb = try valueDeserializer.deserialize(Size.self)
+                case .large: large = try valueDeserializer.deserialize(Size.self)
                 }
             }
             guard let medium, let small, let thumb, let large else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return Sizes(medium: medium, small: small, thumb: thumb, large: large)
         }
     }
 }
 
-extension Sizes: JSONEncodable {
-    func encode(to encoder: inout JSONDirectEncoder) throws(CodingError.Encoding) {
-        try encoder.encodeDictionary(elementCount: 4) { dictEncoder throws(CodingError.Encoding) in
-            try dictEncoder.encode(field: Field.medium) { ve throws(CodingError.Encoding) in try ve.encode(medium) }
-            try dictEncoder.encode(field: Field.small) { ve throws(CodingError.Encoding) in try ve.encode(small) }
-            try dictEncoder.encode(field: Field.thumb) { ve throws(CodingError.Encoding) in try ve.encode(thumb) }
-            try dictEncoder.encode(field: Field.large) { ve throws(CodingError.Encoding) in try ve.encode(large) }
+extension Sizes: JSONSerializable {
+    func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {
+        try serializer.serializeDictionary(elementCount: 4) { dictSerializer throws(SerializationError) in
+            try dictSerializer.serialize(field: Field.medium) { ve throws(SerializationError) in try ve.serialize(medium) }
+            try dictSerializer.serialize(field: Field.small) { ve throws(SerializationError) in try ve.serialize(small) }
+            try dictSerializer.serialize(field: Field.thumb) { ve throws(SerializationError) in try ve.serialize(thumb) }
+            try dictSerializer.serialize(field: Field.large) { ve throws(SerializationError) in try ve.serialize(large) }
         }
     }
 }
@@ -2180,8 +2181,8 @@ struct Size : Codable, Equatable {
     }
 }
 
-extension Size: JSONDecodable {
-    enum Field: Int, JSONOptimizedCodingField {
+extension Size: JSONDeserializable {
+    enum Field: Int, JSONOptimizedSerializationField, JSONOptimizedDeserializationField {
         case h
         case w
         case resize
@@ -2195,12 +2196,12 @@ extension Size: JSONDecodable {
             }
         }
         
-        static func field(for key: UTF8Span) throws(CodingError.Decoding) -> Field {
+        static func field(for key: UTF8Span) throws(DeserializationError) -> Field {
             switch UTF8SpanComparator(key) {
             case "h": .h
             case "w": .w
             case "resize": .resize
-            default: throw CodingError.unknownKey(key)
+            default: throw DeserializationError.unknownKey(key)
             }
         }
     }
@@ -2212,23 +2213,23 @@ extension Size: JSONDecodable {
         var resize: Resize?
 
         @inline(__always)
-        @_lifetime(copy structDecoder)
-        init(structDecoder: JSONParserDecoder.StructDecoder) { }
+        @_lifetime(copy structDeserializer)
+        init(structDeserializer: JSONParserDeserializer.StructDeserializer) { }
         
         @inline(__always)
         @_lifetime(self: copy self)
-        mutating func buildTryingExpectedOrder(using structDecoder: inout JSONParserDecoder.StructDecoder) throws(CodingError.Decoding) -> Size {
+        mutating func buildTryingExpectedOrder(using structDeserializer: inout JSONParserDeserializer.StructDeserializer) throws(DeserializationError) -> Size {
             var inOrder = true
-            try structDecoder.decodeExpectedOrderField(Field.w, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.w = try vd.decode(UInt64.self) }
-            try structDecoder.decodeExpectedOrderField(Field.h, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.h = try vd.decode(UInt64.self) }
-            try structDecoder.decodeExpectedOrderField(Field.resize, inOrder: &inOrder) { vd throws(CodingError.Decoding) in self.resize = try vd.decode(Resize.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.w, inOrder: &inOrder) { vd throws(DeserializationError) in self.w = try vd.deserialize(UInt64.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.h, inOrder: &inOrder) { vd throws(DeserializationError) in self.h = try vd.deserialize(UInt64.self) }
+            try structDeserializer.deserializeExpectedOrderField(Field.resize, inOrder: &inOrder) { vd throws(DeserializationError) in self.resize = try vd.deserialize(Resize.self) }
             
             if !inOrder {
                 var field: Field?
-                try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                    field = try keyDecoder.decode(Field.self)
-                } andValue: { valueDecoder throws(CodingError.Decoding) in
-                    _ = try self.accept(field: field!, decoder: &valueDecoder)
+                try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                    field = try keyDeserializer.deserialize(Field.self)
+                } andValue: { valueDeserializer throws(DeserializationError) in
+                    _ = try self.accept(field: field!, deserializer: &valueDeserializer)
                 }
             }
             
@@ -2237,70 +2238,70 @@ extension Size: JSONDecodable {
         
         @inline(__always)
         @_lifetime(self: copy self)
-        mutating func accept(field: Field, decoder valueDecoder: inout JSONParserDecoder) throws(CodingError.Decoding) -> Bool {
+        mutating func accept(field: Field, deserializer valueDeserializer: inout JSONParserDeserializer) throws(DeserializationError) -> Bool {
             switch field {
-            case .h: h = try valueDecoder.decode(UInt64.self)
-            case .w: w = try valueDecoder.decode(UInt64.self)
-            case .resize: resize = try valueDecoder.decode(Resize.self)
+            case .h: h = try valueDeserializer.deserialize(UInt64.self)
+            case .w: w = try valueDeserializer.deserialize(UInt64.self)
+            case .resize: resize = try valueDeserializer.deserialize(Resize.self)
             }
             return true
         }
         
         @inline(__always)
-        func build() throws(CodingError.Decoding) -> Size {
+        func build() throws(DeserializationError) -> Size {
             guard let h, let w, let resize else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return Size(h: h, w: w, resize: resize)
         }
     }
 
-    //    @_specialize(where D == JSONParserDecoder)
-    //    @_specialize(where D == JSONPrimitiveDecoder)
-    static func decode<D: JSONDecoderProtocol & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-        if D.self == JSONParserDecoder.self {
-            var parserDecoder = decoder as! JSONParserDecoder
-            let result = try decode(from: &parserDecoder)
-            decoder = parserDecoder as! D
+    //    @_specialize(where D == JSONParserDeserializer)
+    //    @_specialize(where D == JSONPrimitiveDeserializer)
+    static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        if D.self == JSONParserDeserializer.self {
+            var parserDeserializer = deserializer as! JSONParserDeserializer
+            let result = try deserialize(from: &parserDeserializer)
+            deserializer = parserDeserializer as! D
             return result
         }
         
-        return try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
+        return try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
             var h: UInt64?
             var w: UInt64?
             var resize: Resize?
 
             var field: Field?
-            try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                field = try keyDecoder.decode(Field.self)
-            } andValue: { valueDecoder throws(CodingError.Decoding) in
+            try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                field = try keyDeserializer.deserialize(Field.self)
+            } andValue: { valueDeserializer throws(DeserializationError) in
                 switch field! {
-                case .h: h = try valueDecoder.decode(UInt64.self)
-                case .w: w = try valueDecoder.decode(UInt64.self)
-                case .resize: resize = try valueDecoder.decode(Resize.self)
+                case .h: h = try valueDeserializer.deserialize(UInt64.self)
+                case .w: w = try valueDeserializer.deserialize(UInt64.self)
+                case .resize: resize = try valueDeserializer.deserialize(Resize.self)
                 }
             }
             guard let h, let w, let resize else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return Size(h: h, w: w, resize: resize)
         }
     }
     
-    static func decode(from decoder: inout JSONParserDecoder) throws(CodingError.Decoding) -> Self {
-        try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
-            var builder = JSONBuilder(structDecoder: structDecoder)
-            return try builder.buildTryingExpectedOrder(using: &structDecoder)
+    static func deserialize(from deserializer: inout JSONParserDeserializer) throws(DeserializationError) -> Self {
+        try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
+            var builder = JSONBuilder(structDeserializer: structDeserializer)
+            return try builder.buildTryingExpectedOrder(using: &structDeserializer)
         }
     }
 }
 
-extension Size: JSONEncodable {
-    func encode(to encoder: inout JSONDirectEncoder) throws(CodingError.Encoding) {
-        try encoder.encodeDictionary(elementCount: 3) { dictEncoder throws(CodingError.Encoding) in
-            try dictEncoder.encode(field: Field.h) { ve throws(CodingError.Encoding) in try ve.encode(h) }
-            try dictEncoder.encode(field: Field.w) { ve throws(CodingError.Encoding) in try ve.encode(w) }
-            try dictEncoder.encode(field: Field.resize) { ve throws(CodingError.Encoding) in try ve.encode(resize) }
+extension Size: JSONSerializable {
+    func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {
+        try serializer.serializeDictionary(elementCount: 3) { dictSerializer throws(SerializationError) in
+            try dictSerializer.serialize(field: Field.h) { ve throws(SerializationError) in try ve.serialize(h) }
+            try dictSerializer.serialize(field: Field.w) { ve throws(SerializationError) in try ve.serialize(w) }
+            try dictSerializer.serialize(field: Field.resize) { ve throws(SerializationError) in try ve.serialize(resize) }
         }
     }
 }
@@ -2331,30 +2332,30 @@ extension Resize: Codable {
     }
 }
 
-extension Resize: JSONDecodable {
-    struct JSONVisitor: DecodingStringVisitor {
-        typealias DecodedValue = Resize
+extension Resize: JSONDeserializable {
+    struct JSONVisitor: DeserializationStringVisitor {
+        typealias DeserializedValue = Resize
         
-        func visitUTF8Bytes(_ buffer: UTF8Span) throws(CodingError.Decoding) -> DecodedValue {
-            switch DecodingFieldUTF8SpanRawByteEquivalanceComparator(buffer) {
+        func visitUTF8Bytes(_ buffer: UTF8Span) throws(DeserializationError) -> DeserializedValue {
+            switch DeserializationFieldUTF8SpanRawByteEquivalanceComparator(buffer) {
             case "fit": .fit
             case "crop": .crop
-            default: throw CodingError.unknownKey(buffer)
+            default: throw DeserializationError.unknownKey(buffer)
             }
         }
     }
-    //    @_specialize(where D == JSONParserDecoder)
-    //    @_specialize(where D == JSONPrimitiveDecoder)
-    static func decode<D: JSONDecoderProtocol & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-        try decoder.decodeString(JSONVisitor())
+    //    @_specialize(where D == JSONParserDeserializer)
+    //    @_specialize(where D == JSONPrimitiveDeserializer)
+    static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        try deserializer.deserializeString(JSONVisitor())
     }
 }
 
-extension Resize: JSONEncodable {
-    func encode(to encoder: inout JSONDirectEncoder) throws(CodingError.Encoding) {
+extension Resize: JSONSerializable {
+    func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {
         switch self {
-        case .fit: try encoder.encode("fit")
-        case .crop: try encoder.encode("crop")
+        case .fit: try serializer.serialize("fit")
+        case .crop: try serializer.serialize("crop")
         }
     }
 }
@@ -2383,8 +2384,8 @@ struct SearchMetadata: Decodable, Encodable {
     }
 }
 
-extension SearchMetadata: JSONDecodable {
-    enum Field: Int, JSONOptimizedDecodingField {
+extension SearchMetadata: JSONDeserializable {
+    enum Field: Int, JSONOptimizedDeserializationField {
         case completed_in
         case max_id
         case max_id_str
@@ -2410,7 +2411,7 @@ extension SearchMetadata: JSONDecodable {
             }
         }
         
-        static func field(for key: UTF8Span) throws(CodingError.Decoding) -> Field {
+        static func field(for key: UTF8Span) throws(DeserializationError) -> Field {
             switch UTF8SpanComparator(key) {
             case "completed_in": .completed_in
             case "max_id": .max_id
@@ -2421,15 +2422,15 @@ extension SearchMetadata: JSONDecodable {
             case "count": .count
             case "since_id": .since_id
             case "since_id_str": .since_id_str
-            default: throw CodingError.unknownKey(key)
+            default: throw DeserializationError.unknownKey(key)
             }
         }
     }
     
-    //    @_specialize(where D == JSONParserDecoder)
-    //    @_specialize(where D == JSONPrimitiveDecoder)
-    static func decode<D: JSONDecoderProtocol & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-        try decoder.decodeStruct { structDecoder throws(CodingError.Decoding) in
+    //    @_specialize(where D == JSONParserDeserializer)
+    //    @_specialize(where D == JSONPrimitiveDeserializer)
+    static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        try deserializer.deserializeStruct { structDeserializer throws(DeserializationError) in
             var completed_in: Float?
             var max_id: LongId?
             var max_id_str: IntString<LongId>?
@@ -2441,41 +2442,41 @@ extension SearchMetadata: JSONDecodable {
             var since_id_str: IntString<LongId>?
             
             var field: Field?
-            try structDecoder.decodeEachField { keyDecoder throws(CodingError.Decoding) in
-                field = try keyDecoder.decode(Field.self)
-            } andValue: { valueDecoder throws(CodingError.Decoding) in
+            try structDeserializer.deserializeEachField { keyDeserializer throws(DeserializationError) in
+                field = try keyDeserializer.deserialize(Field.self)
+            } andValue: { valueDeserializer throws(DeserializationError) in
                 switch field! {
-                case .completed_in: completed_in = try valueDecoder.decode(Float.self)
-                case .max_id: max_id = try valueDecoder.decode(LongId.self)
-                case .max_id_str: max_id_str = try valueDecoder.decode(IntString<LongId>.self)
-                case .next_results: next_results = try valueDecoder.decode(String.self)
-                case .query: query = try valueDecoder.decode(String.self)
-                case .refresh_url: refresh_url = try valueDecoder.decode(String.self)
-                case .count: count = try valueDecoder.decode(UInt8.self)
-                case .since_id: since_id = try valueDecoder.decode(LongId.self)
-                case .since_id_str: since_id_str = try valueDecoder.decode(IntString<LongId>.self)
+                case .completed_in: completed_in = try valueDeserializer.deserialize(Float.self)
+                case .max_id: max_id = try valueDeserializer.deserialize(LongId.self)
+                case .max_id_str: max_id_str = try valueDeserializer.deserialize(IntString<LongId>.self)
+                case .next_results: next_results = try valueDeserializer.deserialize(String.self)
+                case .query: query = try valueDeserializer.deserialize(String.self)
+                case .refresh_url: refresh_url = try valueDeserializer.deserialize(String.self)
+                case .count: count = try valueDeserializer.deserialize(UInt8.self)
+                case .since_id: since_id = try valueDeserializer.deserialize(LongId.self)
+                case .since_id_str: since_id_str = try valueDeserializer.deserialize(IntString<LongId>.self)
                 }
             }
             guard let completed_in, let max_id, let max_id_str, let next_results, let query, let refresh_url, let count, let since_id, let since_id_str else {
-                throw CodingError.dataCorrupted(debugDescription: "Missing required fields")
+                throw DeserializationError.dataCorrupted(debugDescription: "Missing required fields")
             }
             return SearchMetadata(completed_in: completed_in, max_id: max_id, max_id_str: max_id_str, next_results: next_results, query: query, refresh_url: refresh_url, count: count, since_id: since_id, since_id_str: since_id_str)
         }
     }
 }
 
-extension SearchMetadata: JSONEncodable {
-    func encode(to encoder: inout JSONDirectEncoder) throws(CodingError.Encoding) {
-        try encoder.encodeDictionary { dictEncoder throws(CodingError.Encoding) in
-            try dictEncoder.encode(field: Field.completed_in) { ve throws(CodingError.Encoding) in try ve.encode(completed_in) }
-            try dictEncoder.encode(field: Field.max_id) { ve throws(CodingError.Encoding) in try ve.encode(max_id) }
-            try dictEncoder.encode(field: Field.max_id_str) { ve throws(CodingError.Encoding) in try ve.encode(max_id_str) }
-            try dictEncoder.encode(field: Field.next_results) { ve throws(CodingError.Encoding) in try ve.encode(next_results) }
-            try dictEncoder.encode(field: Field.query) { ve throws(CodingError.Encoding) in try ve.encode(query) }
-            try dictEncoder.encode(field: Field.refresh_url) { ve throws(CodingError.Encoding) in try ve.encode(refresh_url) }
-            try dictEncoder.encode(field: Field.count) { ve throws(CodingError.Encoding) in try ve.encode(count) }
-            try dictEncoder.encode(field: Field.since_id) { ve throws(CodingError.Encoding) in try ve.encode(since_id) }
-            try dictEncoder.encode(field: Field.since_id_str) { ve throws(CodingError.Encoding) in try ve.encode(since_id_str) }
+extension SearchMetadata: JSONSerializable {
+    func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {
+        try serializer.serializeDictionary { dictSerializer throws(SerializationError) in
+            try dictSerializer.serialize(field: Field.completed_in) { ve throws(SerializationError) in try ve.serialize(completed_in) }
+            try dictSerializer.serialize(field: Field.max_id) { ve throws(SerializationError) in try ve.serialize(max_id) }
+            try dictSerializer.serialize(field: Field.max_id_str) { ve throws(SerializationError) in try ve.serialize(max_id_str) }
+            try dictSerializer.serialize(field: Field.next_results) { ve throws(SerializationError) in try ve.serialize(next_results) }
+            try dictSerializer.serialize(field: Field.query) { ve throws(SerializationError) in try ve.serialize(query) }
+            try dictSerializer.serialize(field: Field.refresh_url) { ve throws(SerializationError) in try ve.serialize(refresh_url) }
+            try dictSerializer.serialize(field: Field.count) { ve throws(SerializationError) in try ve.serialize(count) }
+            try dictSerializer.serialize(field: Field.since_id) { ve throws(SerializationError) in try ve.serialize(since_id) }
+            try dictSerializer.serialize(field: Field.since_id_str) { ve throws(SerializationError) in try ve.serialize(since_id_str) }
         }
     }
 }
@@ -2519,32 +2520,32 @@ extension LanguageCode: Codable {
     }
 }
 
-extension LanguageCode: JSONDecodable {
-    struct JSONVisitor: DecodingStringVisitor {
-        typealias DecodedValue = LanguageCode
+extension LanguageCode: JSONDeserializable {
+    struct JSONVisitor: DeserializationStringVisitor {
+        typealias DeserializedValue = LanguageCode
         
-        func visitUTF8Bytes(_ buffer: UTF8Span) throws(CodingError.Decoding) -> DecodedValue {
-            switch DecodingFieldUTF8SpanRawByteEquivalanceComparator(buffer) {
+        func visitUTF8Bytes(_ buffer: UTF8Span) throws(DeserializationError) -> DeserializedValue {
+            switch DeserializationFieldUTF8SpanRawByteEquivalanceComparator(buffer) {
             case "zh-cn": .zh_cn
             case "en": .en
             case "es": .es
             case "it": .it
             case "ja": .ja
             case "zh": .zh
-            default: throw CodingError.unknownKey(buffer)
+            default: throw DeserializationError.unknownKey(buffer)
             }
         }
     }
     
-    //    @_specialize(where D == JSONParserDecoder)
-    //    @_specialize(where D == JSONPrimitiveDecoder)
-    static func decode<D: JSONDecoderProtocol & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-        try decoder.decodeString(JSONVisitor())
+    //    @_specialize(where D == JSONParserDeserializer)
+    //    @_specialize(where D == JSONPrimitiveDeserializer)
+    static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        try deserializer.deserializeString(JSONVisitor())
     }
 }
 
-extension LanguageCode: JSONEncodable {
-    public func encode(to encoder: inout JSONDirectEncoder) throws(CodingError.Encoding) {
+extension LanguageCode: JSONSerializable {
+    public func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {
         let str = switch self {
         case .zh_cn: "zh-cn"
         case .en: "en"
@@ -2553,7 +2554,7 @@ extension LanguageCode: JSONEncodable {
         case .ja: "ja"
         case .zh: "zh"
         }
-        try encoder.encode(str)
+        try serializer.serialize(str)
     }
 }
 
@@ -2578,27 +2579,27 @@ extension ResultType: Codable {
     }
 }
 
-extension ResultType: JSONDecodable {
-    struct JSONVisitor: DecodingStringVisitor {
-        typealias DecodedValue = ResultType
+extension ResultType: JSONDeserializable {
+    struct JSONVisitor: DeserializationStringVisitor {
+        typealias DeserializedValue = ResultType
         
-        func visitUTF8Bytes(_ buffer: UTF8Span) throws(CodingError.Decoding) -> DecodedValue {
-            switch DecodingFieldUTF8SpanRawByteEquivalanceComparator(buffer) {
+        func visitUTF8Bytes(_ buffer: UTF8Span) throws(DeserializationError) -> DeserializedValue {
+            switch DeserializationFieldUTF8SpanRawByteEquivalanceComparator(buffer) {
             case "recent": return .recent
-            default: throw CodingError.unknownKey(buffer)
+            default: throw DeserializationError.unknownKey(buffer)
             }
         }
     }
     
-//    @_specialize(where D == JSONParserDecoder)
-//    @_specialize(where D == JSONPrimitiveDecoder)
-    static func decode<D: JSONDecoderProtocol & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-        try decoder.decodeString(JSONVisitor())
+//    @_specialize(where D == JSONParserDeserializer)
+//    @_specialize(where D == JSONPrimitiveDeserializer)
+    static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        try deserializer.deserializeString(JSONVisitor())
     }
 }
 
-extension ResultType: JSONEncodable {
-    public func encode(to encoder: inout JSONDirectEncoder) throws(CodingError.Encoding) {
-        try encoder.encode("recent")
+extension ResultType: JSONSerializable {
+    public func serialize(to serializer: inout JSONDirectSerializer) throws(SerializationError) {
+        try serializer.serialize("recent")
     }
 }
