@@ -12,31 +12,32 @@
 
 import Benchmark
 import Foundation
-import NewCodable
+import Serialization
+import SerializationJSON
 
 // MARK: Top-level coder shims
 //
-// The benchmark models conform to both `JSONDecodable`/`JSONEncodable` and
-// `CommonDecodable`/`CommonEncodable`, so `NewJSONDecoder.decode(_:from:)` is
+// The benchmark models conform to both `JSONDeserializable`/`JSONSerializable` and
+// `CommonDeserializable`/`CommonSerializable`, so `JSONDeserializer.deserialize(_:from:)` is
 // ambiguous. These shims pick the protocol family explicitly.
 
-protocol CommonTopLevelEncoder: ~Copyable {
-    func encode(_ value: borrowing some CommonEncodable & ~Copyable) throws(CodingError.Encoding) -> Data
+protocol CommonTopLevelSerializer: ~Copyable {
+    func serialize(_ value: borrowing some CommonSerializable & ~Copyable) throws(SerializationError) -> Data
 }
-protocol JSONTopLevelEncoder: ~Copyable {
-    func encode(_ value: borrowing some JSONEncodable & ~Copyable) throws(CodingError.Encoding) -> Data
+protocol JSONTopLevelSerializer: ~Copyable {
+    func serialize(_ value: borrowing some JSONSerializable & ~Copyable) throws(SerializationError) -> Data
 }
-protocol CommonTopLevelDecoder: ~Copyable {
-    func decode<T: CommonDecodable>(_ type: T.Type, from data: Data) throws(CodingError.Decoding) -> T
+protocol CommonTopLevelDeserializer: ~Copyable {
+    func deserialize<T: CommonDeserializable>(_ type: T.Type, from data: Data) throws(DeserializationError) -> T
 }
-protocol JSONTopLevelDecoder: ~Copyable {
-    func decode<T: JSONDecodable>(_ type: T.Type, from data: Data) throws(CodingError.Decoding) -> T
+protocol JSONTopLevelDeserializer: ~Copyable {
+    func deserialize<T: JSONDeserializable>(_ type: T.Type, from data: Data) throws(DeserializationError) -> T
 }
 
-extension NewJSONEncoder: CommonTopLevelEncoder { }
-extension NewJSONEncoder: JSONTopLevelEncoder { }
-extension NewJSONDecoder: CommonTopLevelDecoder { }
-extension NewJSONDecoder: JSONTopLevelDecoder { }
+extension JSONSerializer: CommonTopLevelSerializer { }
+extension JSONSerializer: JSONTopLevelSerializer { }
+extension JSONDeserializer: CommonTopLevelDeserializer { }
+extension JSONDeserializer: JSONTopLevelDeserializer { }
 
 // MARK: Resources
 

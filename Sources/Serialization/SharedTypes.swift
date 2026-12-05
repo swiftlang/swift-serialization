@@ -24,13 +24,11 @@ import ucrt
 import WASILibc
 #endif
 
-public typealias CommonCodable = CommonEncodable & CommonDecodable
-
-public typealias JSONCodable = JSONEncodable & JSONDecodable
-
-public typealias CommonCodableWithContext = CommonEncodableWithContext & CommonDecodableWithContext
-
-public typealias JSONCodableWithContext = JSONEncodableWithContext & JSONDecodableWithContext
+#if canImport(CollectionsInternal)
+internal import CollectionsInternal
+#elseif canImport(BasicContainers)
+internal import BasicContainers
+#endif
 
 /// Unsafely discard any lifetime dependency on the `dependent` argument. Return
 /// a value identical to `dependent` with a lifetime dependency on the caller's
@@ -70,190 +68,355 @@ internal func _overrideLifetime<
 extension RawSpan {
     @inlinable
     @inline(__always)
-    internal func _loadByteUnchecked(_ offset: Int) -> UInt8 {
+    package func _loadByteUnchecked(_ offset: Int) -> UInt8 {
         unsafeLoadUnaligned(fromUncheckedByteOffset: offset, as: UInt8.self)
     }
 }
 
 extension String {
     @usableFromInline
-    static func _tryFromUTF8(_ span: borrowing RawSpan) -> String? {
+    package static func _tryFromUTF8(_ span: borrowing RawSpan) -> String? {
         return span.withUnsafeBytes {
             _tryFromUTF8($0.bindMemory(to: UInt8.self))
         }
     }
 }
 
-/// The base protocol for all decoding visitors.
-public protocol BaseDecodingVisitor: ~Copyable & ~Escapable {
-    /// The type of value being decoded.
-    associatedtype DecodedValue: ~Copyable
+/// The base protocol for all deserialization visitors.
+public protocol BaseDeserializationVisitor: ~Copyable & ~Escapable {
+    /// The type of value being deserialized.
+    associatedtype DeserializedValue: ~Copyable & ~Escapable
 }
 
-/// A type that will visit a boolean value from a decoder to produce a decoded value.
-public protocol DecodingBoolVisitor: BaseDecodingVisitor & ~Copyable & ~Escapable {
-    /// Produces a `DecodedValue` from the boolean encountered by the decoder
+/// A type that will visit a boolean value from a deserializer to produce a deserialized value.
+public protocol DeserializationBoolVisitor: BaseDeserializationVisitor & ~Copyable & ~Escapable {
+    /// Produces a `DeserializedValue` from the boolean encountered by the deserializer
     /// or throws an error if the value is invalid.
-    func visit(_ bool: Bool) throws(CodingError.Decoding) -> DecodedValue
+    @_lifetime(immortal)
+    func visit(_ bool: Bool) throws(DeserializationError) -> DeserializedValue
 }
 
-public protocol DecodingNumberVisitor: BaseDecodingVisitor & ~Copyable & ~Escapable {
-    /// Produces a `DecodedValue` from the integer encountered by the decoder
+public protocol DeserializationNumberVisitor: BaseDeserializationVisitor & ~Copyable & ~Escapable {
+    /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
-    func visit(_ integer: Int) throws(CodingError.Decoding) -> DecodedValue
+    @_lifetime(immortal)
+    func visit(_ integer: Int) throws(DeserializationError) -> DeserializedValue
     
-    /// Produces a `DecodedValue` from the integer encountered by the decoder
+    /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
-    func visit(_ integer: Int8) throws(CodingError.Decoding) -> DecodedValue
+    @_lifetime(immortal)
+    func visit(_ integer: Int8) throws(DeserializationError) -> DeserializedValue
     
-    /// Produces a `DecodedValue` from the integer encountered by the decoder
+    /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
-    func visit(_ integer: Int16) throws(CodingError.Decoding) -> DecodedValue
+    @_lifetime(immortal)
+    func visit(_ integer: Int16) throws(DeserializationError) -> DeserializedValue
     
-    /// Produces a `DecodedValue` from the integer encountered by the decoder
+    /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
-    func visit(_ integer: Int32) throws(CodingError.Decoding) -> DecodedValue
+    @_lifetime(immortal)
+    func visit(_ integer: Int32) throws(DeserializationError) -> DeserializedValue
     
-    /// Produces a `DecodedValue` from the integer encountered by the decoder
+    /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
-    func visit(_ integer: Int64) throws(CodingError.Decoding) -> DecodedValue
+    @_lifetime(immortal)
+    func visit(_ integer: Int64) throws(DeserializationError) -> DeserializedValue
     
-    /// Produces a `DecodedValue` from the integer encountered by the decoder
+    /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
-    func visit(_ integer: Int128) throws(CodingError.Decoding) -> DecodedValue
+    @_lifetime(immortal)
+    func visit(_ integer: Int128) throws(DeserializationError) -> DeserializedValue
     
-    /// Produces a `DecodedValue` from the integer encountered by the decoder
+    /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
-    func visit(_ integer: UInt) throws(CodingError.Decoding) -> DecodedValue
+    @_lifetime(immortal)
+    func visit(_ integer: UInt) throws(DeserializationError) -> DeserializedValue
     
-    /// Produces a `DecodedValue` from the integer encountered by the decoder
+    /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
-    func visit(_ integer: UInt8) throws(CodingError.Decoding) -> DecodedValue
+    @_lifetime(immortal)
+    func visit(_ integer: UInt8) throws(DeserializationError) -> DeserializedValue
     
-    /// Produces a `DecodedValue` from the integer encountered by the decoder
+    /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
-    func visit(_ integer: UInt16) throws(CodingError.Decoding) -> DecodedValue
+    @_lifetime(immortal)
+    func visit(_ integer: UInt16) throws(DeserializationError) -> DeserializedValue
     
-    /// Produces a `DecodedValue` from the integer encountered by the decoder
+    /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
-    func visit(_ integer: UInt32) throws(CodingError.Decoding) -> DecodedValue
+    @_lifetime(immortal)
+    func visit(_ integer: UInt32) throws(DeserializationError) -> DeserializedValue
     
-    /// Produces a `DecodedValue` from the integer encountered by the decoder
+    /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
-    func visit(_ integer: UInt64) throws(CodingError.Decoding) -> DecodedValue
+    @_lifetime(immortal)
+    func visit(_ integer: UInt64) throws(DeserializationError) -> DeserializedValue
     
-    /// Produces a `DecodedValue` from the integer encountered by the decoder
+    /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
-    func visit(_ integer: UInt128) throws(CodingError.Decoding) -> DecodedValue
+    @_lifetime(immortal)
+    func visit(_ integer: UInt128) throws(DeserializationError) -> DeserializedValue
     
-    /// Produces a `DecodedValue` from the integer encountered by the decoder
+    /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
-    func visit(_ double: Double) throws(CodingError.Decoding) -> DecodedValue
+    @_lifetime(immortal)
+    func visit(_ double: Double) throws(DeserializationError) -> DeserializedValue
     
-    /// Produces a `DecodedValue` from the integer encountered by the decoder
+    /// Produces a `DeserializedValue` from the integer encountered by the deserializer
     /// or throws an error if the value is invalid.
-    func visit(_ float: Float) throws(CodingError.Decoding) -> DecodedValue
+    @_lifetime(immortal)
+    func visit(_ float: Float) throws(DeserializationError) -> DeserializedValue
+
+#if !((os(macOS) || targetEnvironment(macCatalyst)) && arch(x86_64)) // Float16 is unavailable on Intel Macs
+    /// Produces a `DeserializedValue` from the half-precision value encountered by the deserializer
+    /// or throws an error if the value is invalid. The default implementation calls `visit(_:Float)`.
+    @_lifetime(immortal)
+    func visit(_ float16: Float16) throws(DeserializationError) -> DeserializedValue
+#endif
 }
 
-/// A type that will visit a numerical value from a decoder to produce a decoded value.
-public extension DecodingNumberVisitor where Self: ~Copyable & ~Escapable {
-    func visit(_ integer: Int) throws(CodingError.Decoding) -> DecodedValue { try visit(Int64(integer)) }
-    func visit(_ integer: Int8) throws(CodingError.Decoding) -> DecodedValue { try visit(Int64(integer)) }
-    func visit(_ integer: Int16) throws(CodingError.Decoding) -> DecodedValue { try visit(Int64(integer)) }
-    func visit(_ integer: Int32) throws(CodingError.Decoding) -> DecodedValue { try visit(Int64(integer)) }
-    func visit(_ integer: Int64) throws(CodingError.Decoding) -> DecodedValue { throw CodingError.unsupportedDecodingType("Int64") }
-    func visit(_ integer: Int128) throws(CodingError.Decoding) -> DecodedValue { throw CodingError.unsupportedDecodingType("Int128") }
-    func visit(_ integer: UInt) throws(CodingError.Decoding) -> DecodedValue { try visit(UInt64(integer)) }
-    func visit(_ integer: UInt8) throws(CodingError.Decoding) -> DecodedValue { try visit(UInt64(integer)) }
-    func visit(_ integer: UInt16) throws(CodingError.Decoding) -> DecodedValue { try visit(UInt64(integer)) }
-    func visit(_ integer: UInt32) throws(CodingError.Decoding) -> DecodedValue { try visit(UInt64(integer)) }
-    func visit(_ integer: UInt64) throws(CodingError.Decoding) -> DecodedValue { throw CodingError.unsupportedDecodingType("UInt64") }
-    func visit(_ integer: UInt128) throws(CodingError.Decoding) -> DecodedValue { throw CodingError.unsupportedDecodingType("UInt128") }
-    func visit(_ float: Float) throws(CodingError.Decoding) -> DecodedValue { try visit(Double(float)) }
-    func visit(_ double: Double) throws(CodingError.Decoding) -> DecodedValue { throw CodingError.unsupportedDecodingType("Double") }
+/// A type that will visit a numerical value from a deserializer to produce a deserialized value.
+public extension DeserializationNumberVisitor where Self: ~Copyable & ~Escapable {
+    @_lifetime(immortal)
+    func visit(_ integer: Int) throws(DeserializationError) -> DeserializedValue { try visit(Int64(integer)) }
+    @_lifetime(immortal)
+    func visit(_ integer: Int8) throws(DeserializationError) -> DeserializedValue { try visit(Int64(integer)) }
+    @_lifetime(immortal)
+    func visit(_ integer: Int16) throws(DeserializationError) -> DeserializedValue { try visit(Int64(integer)) }
+    @_lifetime(immortal)
+    func visit(_ integer: Int32) throws(DeserializationError) -> DeserializedValue { try visit(Int64(integer)) }
+    @_lifetime(immortal)
+    func visit(_ integer: Int64) throws(DeserializationError) -> DeserializedValue { throw DeserializationError.unsupportedDeserializationType("Int64") }
+    @_lifetime(immortal)
+    func visit(_ integer: Int128) throws(DeserializationError) -> DeserializedValue { throw DeserializationError.unsupportedDeserializationType("Int128") }
+    @_lifetime(immortal)
+    func visit(_ integer: UInt) throws(DeserializationError) -> DeserializedValue { try visit(UInt64(integer)) }
+    @_lifetime(immortal)
+    func visit(_ integer: UInt8) throws(DeserializationError) -> DeserializedValue { try visit(UInt64(integer)) }
+    @_lifetime(immortal)
+    func visit(_ integer: UInt16) throws(DeserializationError) -> DeserializedValue { try visit(UInt64(integer)) }
+    @_lifetime(immortal)
+    func visit(_ integer: UInt32) throws(DeserializationError) -> DeserializedValue { try visit(UInt64(integer)) }
+    @_lifetime(immortal)
+    func visit(_ integer: UInt64) throws(DeserializationError) -> DeserializedValue { throw DeserializationError.unsupportedDeserializationType("UInt64") }
+    @_lifetime(immortal)
+    func visit(_ integer: UInt128) throws(DeserializationError) -> DeserializedValue { throw DeserializationError.unsupportedDeserializationType("UInt128") }
+    @_lifetime(immortal)
+    func visit(_ float: Float) throws(DeserializationError) -> DeserializedValue { try visit(Double(float)) }
+#if !((os(macOS) || targetEnvironment(macCatalyst)) && arch(x86_64)) // Float16 is unavailable on Intel Macs
+    @_lifetime(immortal)
+    func visit(_ float16: Float16) throws(DeserializationError) -> DeserializedValue { try visit(Float(float16)) }
+#endif
+    @_lifetime(immortal)
+    func visit(_ double: Double) throws(DeserializationError) -> DeserializedValue { throw DeserializationError.unsupportedDeserializationType("Double") }
 }
 
 
-/// A type that will visit a string value from a decoder to produce a decoded value.
-public protocol DecodingStringVisitor: BaseDecodingVisitor & ~Copyable & ~Escapable {
-    /// Produces a `DecodedValue` from the `UTF8Span` encountered by the decoder
-    /// or throws an error if the value is invalid. This method must be implemented.
-    func visitUTF8Bytes(_ buffer: UTF8Span) throws(CodingError.Decoding) -> DecodedValue
-    
-    /// Produces a `DecodedValue` from the string encountered by the decoder
-    /// or throws an error if the value is invalid. The default implementation calls `visitUTF8Bytes`.
-    func visitString(_ string: String) throws(CodingError.Decoding) -> DecodedValue
+/// A type that will visit a string value from a deserializer to produce a deserialized value.
+///
+/// Deserializers call the most specific method that matches how they hold the string:
+///
+/// | The string is...                                                                   | The deserializer calls                      |
+/// |------------------------------------------------------------------------------------|----------------------------------------|
+/// | valid UTF-8 contiguous in the deserialization input, e.g. a JSON string with no escapes   | `visitBorrowedUTF8Bytes(_:)`           |
+/// | made of several pieces, e.g. a JSON string with escapes, or a CBOR chunked string  | `visitUTF8Bytes(_: inout iterator)`    |
+/// | a `String` the deserializer already had, e.g. a deserializer over an in-memory tree          | `visitString(_:)`                      |
+/// | valid UTF-8 in memory the deserializer owns and may reuse                               | `visitUTF8Bytes(_: UTF8Span)`          |
+///
+/// Deserializers only use the pieces form when the string is not contiguous in the input, so strings without escapes
+/// never pay for it. Only `visitUTF8Bytes(_: UTF8Span)` must be implemented. The other methods have default
+/// implementations that end up calling it, so a visitor can opt in to avoiding copies where it matters.
+public protocol DeserializationStringVisitor: BaseDeserializationVisitor & ~Copyable & ~Escapable {
+    /// Produces a `DeserializedValue` from a `UTF8Span` that is only guaranteed to be valid for the duration
+    /// of this call, for example because the deserializer owns it transiently.
+    /// The result must not borrow from `buffer`; copy what you need.
+    ///
+    /// This function must be implemented by conformers.
+    @_lifetime(immortal)
+    func visitUTF8Bytes(_ buffer: UTF8Span) throws(DeserializationError) -> DeserializedValue
+
+    /// Produces a `DeserializedValue` from a `UTF8Span` that is contiguous in the deserialization input and therefore
+    /// remains valid for as long as the input does, not just for this call.
+    ///
+    /// A visitor whose `DeserializedValue` is non-escapable can return a value that borrows from `span`, avoiding
+    /// any copy; the result then cannot outlive the deserialization input.
+    /// The default implementation calls `visitUTF8Bytes(_:)`, whose result cannot borrow from its argument.
+    @_lifetime(copy span)
+    func visitBorrowedUTF8Bytes(_ span: UTF8Span) throws(DeserializationError) -> DeserializedValue
+
+    /// Produces a `DeserializedValue` from a string that the deserializer can supply in pieces, for example the runs of
+    /// text between the escape sequences of a JSON string, and the deserialized escapes.
+    ///
+    /// Every piece is a complete `UTF8Span`, so no piece splits a Unicode scalar. Pieces may split extended
+    /// grapheme clusters, so do not assume that a piece ends at a character boundary. Concatenating the pieces
+    /// in order gives the string. Where one piece ends and the next begins is up to the deserializer, so only the
+    /// concatenation is meaningful.
+    ///
+    /// Implement this function to avoid building the whole string, for example to compare it or hash it. The
+    /// default implementation gathers the pieces into one buffer, reserving `byteCountHint` if available, and
+    /// calls `visitUTF8Bytes(_:UTF8Span)`.
+    @_lifetime(iterator: copy iterator)
+    @_lifetime(immortal)
+    func visitUTF8Bytes(_ iterator: inout some (DeserializationUTF8Iterator & ~Copyable & ~Escapable)) throws(DeserializationError) -> DeserializedValue
+
+    /// Produces a `DeserializedValue` from a string that the deserializer already had as a `String`.
+    /// The default implementation calls `visitUTF8Bytes(_:)`.
+    @_lifetime(immortal)
+    func visitString(_ string: String) throws(DeserializationError) -> DeserializedValue
 }
 
-public extension DecodingStringVisitor where Self: ~Copyable & ~Escapable {
-    func visitString(_ string: String) throws(CodingError.Decoding) -> DecodedValue {
+public extension DeserializationStringVisitor where Self: ~Copyable & ~Escapable {
+    @_lifetime(copy span)
+    func visitBorrowedUTF8Bytes(_ span: UTF8Span) throws(DeserializationError) -> DeserializedValue {
+        try visitUTF8Bytes(span)
+    }
+
+    @_lifetime(immortal)
+    func visitString(_ string: String) throws(DeserializationError) -> DeserializedValue {
         // TODO: watchOS/32-bit.
         return try visitUTF8Bytes(string.utf8Span)
     }
+
+    @_lifetime(iterator: copy iterator)
+    @_lifetime(immortal)
+    func visitUTF8Bytes(_ iterator: inout some (DeserializationUTF8Iterator & ~Copyable & ~Escapable)) throws(DeserializationError) -> DeserializedValue {
+        // Most strings are short, so gather them on the stack, and only use the heap when they do not fit.
+        var stack = InlineArray<256, UInt8>(repeating: 0)
+        var count = 0
+        var heap = UniqueArray<UInt8>() // empty: no allocation until it is used
+        var onHeap = false
+        if let hint = iterator.byteCountHint, hint > 256 {
+            heap.reserveCapacity(hint)
+            onHeap = true
+        }
+        while let piece = try iterator.nextChunk() {
+            let length = piece.span.count
+            if !onHeap && count + length <= 256 {
+                var all = stack.mutableSpan
+                let start = count
+                piece.span.withUnsafeBufferPointer { source in
+                    all.withUnsafeMutableBufferPointer { destination in
+                        (destination.baseAddress! + start).update(from: source.baseAddress!, count: length)
+                    }
+                }
+                count += length
+            } else {
+                if !onHeap {
+                    heap.reserveCapacity(Swift.max(512, (count + length) * 2))
+                    heap.append(copying: stack.span.extracting(first: count))
+                    onHeap = true
+                }
+                heap.append(copying: piece.span)
+            }
+        }
+        // Every piece is a `UTF8Span`, which cannot hold a partial scalar, and the concatenation of valid UTF-8
+        // is valid UTF-8, so the result needs no validation.
+        return if onHeap {
+            try visitUTF8Bytes(UTF8Span(unchecked: heap.span, isKnownASCII: false))
+        } else {
+            try visitUTF8Bytes(UTF8Span(unchecked: stack.span.extracting(first: count), isKnownASCII: false))
+        }
+    }
 }
 
-/// A type that will visit a collection of encoded bytes from a decoder to produce a decoded value.
-public protocol DecodingBytesVisitor: BaseDecodingVisitor & ~Copyable & ~Escapable {
-    /// Produces a `DecodedValue` from the `RawSpan` encountered by the decoder
-    /// or throws an error if the bytes are invalid.
-    ///
-    /// Decoders may invoke this function if the encoded data directly includes the bytes inline.
-    /// Implement this function to avoid making an extra copy of the bytes, when possible. If you do
-    /// you must still implement `visitBytes(_:[UInt8])`. The default implementation creates
-    /// a `[UInt8]` from the `span` and calls `visitBytes(_:[UInt8])`.
-    func visitBytes(_ span: RawSpan) throws(CodingError.Decoding) -> DecodedValue
-    
-    /// Produces a `DecodedValue` from the byte iterator created by the decoder or throws
-    /// an error if the bytes are invalid.
-    ///
-    /// Decoders may invoke this function if the byte sequence can be produced while referencing
-    /// the encoded data without copying it. For example, if a serialization format encodes bytes as
-    /// a Base64 string, the decoder can avoid making an extra full copy of the data by supplying
-    /// an iterator to this function that progressively decodes one byte at a time from the Base64
-    /// string.
-    ///
-    /// Implement this function to avoid making an extra copy of the bytes, when possible. If you do
-    /// you must still implement `visitBytes(_:[UInt8])`. The default implementation creates
-    /// a `[UInt8]` from values emitted by the `iterator` and calls `visitBytes(_:[UInt8])`.
-    @_lifetime(iterator: copy iterator)
-    func visitBytes(_ iterator: inout some (DecodingBytesIterator & ~Copyable & ~Escapable)) throws(CodingError.Decoding) -> DecodedValue
-    
-    /// Produces a `DecodedValue` from the `[UInt8]` created by the decoder or throws
-    /// an error if the bytes are invalid.
-    ///
-    /// Decoders should invoke this function only if it isn't possible or reasonably efficient to invoke either
-    /// of the above two functions.
+/// A type that will visit a collection of serialized bytes from a deserializer to produce a deserialized value.
+///
+/// Deserializers call the most specific method that matches how they hold the bytes:
+///
+/// | The bytes are...                                                  | The deserializer calls                |
+/// |-------------------------------------------------------------------|----------------------------------|
+/// | contiguous in the deserialization input, e.g. a binary plist data object | `visitBorrowedBytes(_:)`         |
+/// | produced in pieces, e.g. Base64 text or an array of integers      | `visitBytes(_: inout iterator)`  |
+/// | contiguous in memory the deserializer owns and may reuse               | `visitBytes(_: RawSpan)`         |
+///
+/// Only `visitBytes(_: RawSpan)` must be implemented. The other methods have default implementations
+/// that end up calling it, so a visitor can opt in to avoiding copies where it matters.
+public protocol DeserializationBytesVisitor: BaseDeserializationVisitor & ~Copyable & ~Escapable {
+    /// Produces a `DeserializedValue` from bytes that are contiguous in memory but only guaranteed to be
+    /// valid for the duration of this call, for example because the deserializer owns them transiently.
+    /// The result must not borrow from `span`; copy what you need.
     ///
     /// This function must be implemented by conformers.
-    func visitBytes(_ array: [UInt8]) throws(CodingError.Decoding) -> DecodedValue
-}
+    @_lifetime(immortal)
+    func visitBytes(_ span: RawSpan) throws(DeserializationError) -> DeserializedValue
 
-public extension DecodingBytesVisitor where Self: ~Copyable & ~Escapable {
-    func visitBytes(_ span: RawSpan) throws(CodingError.Decoding) -> DecodedValue {
-        try span.withUnsafeBytes { bytes throws(CodingError.Decoding) in
-            return try visitBytes([UInt8](bytes))
-        }
-        
-    }
+    /// Produces a `DeserializedValue` from bytes that are contiguous in the deserialization input and therefore remain
+    /// valid for as long as the input does, not just for this call.
+    ///
+    /// Deserializers of formats that store bytes inline, such as binary property lists, call this function.
+    /// A visitor whose `DeserializedValue` is non-escapable can return a value that borrows from `span`,
+    /// for example the `RawSpan` itself, avoiding any copy; the result then cannot outlive the deserialization input.
+    /// The default implementation calls `visitBytes(_:RawSpan)`, whose result cannot borrow from its argument.
+    @_lifetime(copy span)
+    func visitBorrowedBytes(_ span: RawSpan) throws(DeserializationError) -> DeserializedValue
+
+    /// Produces a `DeserializedValue` from bytes that the deserializer can supply in chunks, for example when
+    /// deserialization Base64 text or an array of integers from a text format.
+    ///
+    /// Implement this function to avoid materializing all of the bytes at once. The default
+    /// implementation gathers the chunks into a single buffer, reserving `byteCountHint` if available, and calls
+    /// `visitBytes(_:RawSpan)`.
     @_lifetime(iterator: copy iterator)
-    func visitBytes(_ iterator: inout some (DecodingBytesIterator & ~Copyable & ~Escapable)) throws(CodingError.Decoding) -> DecodedValue {
-        var bytes = [UInt8]()
-        while let b = try iterator.next() {
-            bytes.append(b)
+    @_lifetime(immortal)
+    func visitBytes(_ iterator: inout some (DeserializationBytesIterator & ~Copyable & ~Escapable)) throws(DeserializationError) -> DeserializedValue
+}
+
+public extension DeserializationBytesVisitor where Self: ~Copyable & ~Escapable {
+    @_lifetime(copy span)
+    func visitBorrowedBytes(_ span: RawSpan) throws(DeserializationError) -> DeserializedValue {
+        try visitBytes(span)
+    }
+
+    @_lifetime(iterator: copy iterator)
+    @_lifetime(immortal)
+    func visitBytes(_ iterator: inout some (DeserializationBytesIterator & ~Copyable & ~Escapable)) throws(DeserializationError) -> DeserializedValue {
+        var bytes = UniqueArray<UInt8>(minimumCapacity: iterator.byteCountHint ?? 0)
+        while let chunk = try iterator.nextChunk() {
+            chunk.withUnsafeBytes { buffer -> Void in
+                bytes.append(copying: Span(_unsafeElements: buffer.bindMemory(to: UInt8.self)))
+            }
         }
-        return try visitBytes(bytes)
+        return try visitBytes(bytes.span.bytes)
     }
 }
 
 
-/// A non-escapable iterator of bytes originating from a decoder.
-public protocol DecodingBytesIterator: ~Copyable & ~Escapable {
-    /// Advances to the next byte and returns it, or nil if no next byte exists.
-    /// - throws: An error if decoding the next byte fails.
-    mutating func next() throws(CodingError.Decoding) -> UInt8?
+/// A non-escapable source of byte chunks originating from a deserializer.
+public protocol DeserializationBytesIterator: ~Copyable & ~Escapable {
+    /// The total number of bytes this iterator will produce, or an upper bound, if known.
+    var byteCountHint: Int? { get }
+
+    /// Advances to the next chunk of bytes and returns it, or nil if no bytes remain.
+    ///
+    /// The returned bytes are valid until the next call to this function.
+    /// - throws: An error if deserialization the next chunk fails.
+    @_lifetime(&self)
+    mutating func nextChunk() throws(DeserializationError) -> RawSpan?
 }
 
-public protocol DecodingFieldUTF8SpanComparator: ~Escapable {
+public extension DeserializationBytesIterator where Self: ~Copyable & ~Escapable {
+    package var byteCountHint: Int? { nil }
+}
+
+/// A non-escapable source of the pieces of a string originating from a deserializer.
+public protocol DeserializationUTF8Iterator: ~Copyable & ~Escapable {
+    /// The total number of UTF-8 bytes this iterator will produce, or an upper bound, if known.
+    var byteCountHint: Int? { get }
+
+    /// Advances to the next piece of the string and returns it, or nil if no pieces remain.
+    ///
+    /// The returned `UTF8Span` is a complete piece, so it never splits a Unicode scalar, and it is valid until
+    /// the next call to this function.
+    /// - throws: An error if deserialization the next piece fails.
+    @_lifetime(&self)
+    mutating func nextChunk() throws(DeserializationError) -> UTF8Span?
+}
+
+public extension DeserializationUTF8Iterator where Self: ~Copyable & ~Escapable {
+    package var byteCountHint: Int? { nil }
+}
+
+public protocol DeserializationFieldUTF8SpanComparator: ~Escapable {
     @_alwaysEmitIntoClient
     @inline(__always)
     @_lifetime(copy span)
@@ -268,7 +431,7 @@ public protocol DecodingFieldUTF8SpanComparator: ~Escapable {
     static func ~= (lhs: StaticString, rhs: Self) -> Bool
 }
 
-public extension DecodingFieldUTF8SpanComparator where Self: ~Escapable {
+public extension DeserializationFieldUTF8SpanComparator where Self: ~Escapable {
     @_alwaysEmitIntoClient
     @inline(__always)
     static func ~= (lhs: StaticString, rhs: Self) -> Bool {
@@ -289,7 +452,7 @@ public extension DecodingFieldUTF8SpanComparator where Self: ~Escapable {
 // TODO: This comparator needs testing.
 
 @frozen
-public struct DecodingFieldUTF8SpanCanonicalEquivalenceComparator: DecodingFieldUTF8SpanComparator, ~Escapable {
+public struct DeserializationFieldUTF8SpanCanonicalEquivalenceComparator: DeserializationFieldUTF8SpanComparator, ~Escapable {
     public let span: UTF8Span
     
     @_alwaysEmitIntoClient
@@ -307,7 +470,7 @@ public struct DecodingFieldUTF8SpanCanonicalEquivalenceComparator: DecodingField
 }
 
 @frozen
-public struct DecodingFieldUTF8SpanRawByteEquivalanceComparator: DecodingFieldUTF8SpanComparator, ~Escapable {
+public struct DeserializationFieldUTF8SpanRawByteEquivalanceComparator: DeserializationFieldUTF8SpanComparator, ~Escapable {
 //    public let span: UTF8Span
     public let buffer: UnsafeBufferPointer<UInt8>
     
@@ -345,29 +508,29 @@ public struct DecodingFieldUTF8SpanRawByteEquivalanceComparator: DecodingFieldUT
     }
 }
 
-public protocol DecodingField: ~Escapable {
-    associatedtype UTF8SpanComparator: DecodingFieldUTF8SpanComparator & ~Escapable = DecodingFieldUTF8SpanCanonicalEquivalenceComparator
+public protocol DeserializationField: ~Escapable {
+    associatedtype UTF8SpanComparator: DeserializationFieldUTF8SpanComparator & ~Escapable = DeserializationFieldUTF8SpanCanonicalEquivalenceComparator
     
-    // TODO: Reconsider these callouts. Should there be a `RawSpan/Span<UInt8>` callout when we want to opt in the literal byte comparison (e.g. DecodingFieldUTF8SpanRawByteEquivalanceComparator) to skip the effort of validating the input's UTF-8? If it matches another valid UTF8Span and the client doesn't care about canonical equivalance, then this is redundant work.
+    // TODO: Reconsider these callouts. Should there be a `RawSpan/Span<UInt8>` callout when we want to opt in the literal byte comparison (e.g. DeserializationFieldUTF8SpanRawByteEquivalanceComparator) to skip the effort of validating the input's UTF-8? If it matches another valid UTF8Span and the client doesn't care about canonical equivalance, then this is redundant work.
     
     /// Converts the given `String` into the corresponding `Field`. If the value is
     /// unexpected, this can return `.unknown` or throw an error, depending on the
-    /// desired decoding semantics.
+    /// desired deserialization semantics.
     ///
     /// The default implementation calls `field(for key: UTF8Span)` with `key`'s
     /// `UTF8Span` and returns the result.
     @_alwaysEmitIntoClient
     @inline(__always)
     @_lifetime(immortal)
-    static func field(for key: String) throws(CodingError.Decoding) -> Self
+    static func field(for key: String) throws(DeserializationError) -> Self
     
     /// Converts the given `UTF8Span` into the corresponding `Field`. If the value is
     /// unexpected, this can return `.unknown` or throw an error, depending on the
-    /// desired decoding semantics.
+    /// desired deserialization semantics.
     @_alwaysEmitIntoClient
     @inline(__always)
     @_lifetime(immortal)
-    static func field(for key: UTF8Span) throws(CodingError.Decoding) -> Self
+    static func field(for key: UTF8Span) throws(DeserializationError) -> Self
 
     @_alwaysEmitIntoClient
     @inline(__always)
@@ -380,11 +543,11 @@ public protocol DecodingField: ~Escapable {
     func withUTF8Span<T: ~Copyable, E>(_ closure: (UTF8Span) throws(E) -> T) throws(E) -> T
 }
 
-public extension DecodingField where Self: ~Escapable {
+public extension DeserializationField where Self: ~Escapable {
     @_alwaysEmitIntoClient
     @inline(__always)
     @_lifetime(immortal)
-    static func field(for key: String) throws(CodingError.Decoding) -> Self {
+    static func field(for key: String) throws(DeserializationError) -> Self {
         try self.field(for: key.utf8Span)
     }
     
@@ -407,14 +570,12 @@ public extension DecodingField where Self: ~Escapable {
     var exactUTF8BCodeUnitCount: Int? { nil }
 }
 
-public protocol CodingField: EncodingField, DecodingField, ~Escapable { }
-
-public protocol StaticStringDecodingField: DecodingField & ~Escapable {
+public protocol StaticStringDeserializationField: DeserializationField & ~Escapable {
     @inline(__always)
     var staticString: StaticString { get }
 }
 
-public extension DecodingField where Self: ~Escapable, Self: StaticStringDecodingField {
+public extension DeserializationField where Self: ~Escapable, Self: StaticStringDeserializationField {
     @_alwaysEmitIntoClient
     @inline(__always)
     func matches(_ key: UTF8Span) -> Bool {
@@ -425,26 +586,26 @@ public extension DecodingField where Self: ~Escapable, Self: StaticStringDecodin
     @_alwaysEmitIntoClient
     @inline(__always)
     func withUTF8Span<T: ~Copyable, E>(_ closure: (UTF8Span) throws(E) -> T) throws(E) -> T {
-        try self.staticString.withUTF8SpanForCodable(closure)
+        try self.staticString.withUTF8SpanForSerializable(closure)
     }
 }
 
-public extension EncodingField where Self: ~Escapable, Self: StaticStringEncodingField {
+public extension SerializationField where Self: ~Escapable, Self: StaticStringSerializationField {
     @_alwaysEmitIntoClient
     @inline(__always)
     func withUTF8Span<T: ~Copyable, E>(_ closure: (UTF8Span) throws(E) -> T) throws(E) -> T {
-        try self.staticString.withUTF8SpanForCodable(closure)
+        try self.staticString.withUTF8SpanForSerializable(closure)
     }
 }
 
-public protocol RawByteEquivalenceDecodingField: DecodingField & ~Escapable where UTF8SpanComparator == DecodingFieldUTF8SpanRawByteEquivalanceComparator {
+public protocol RawByteEquivalenceDeserializationField: DeserializationField & ~Escapable where UTF8SpanComparator == DeserializationFieldUTF8SpanRawByteEquivalanceComparator {
 }
 
-public extension RawByteEquivalenceDecodingField where Self: ~Escapable & StaticStringDecodingField {
+public extension RawByteEquivalenceDeserializationField where Self: ~Escapable & StaticStringDeserializationField {
     var exactUTF8BCodeUnitCount: Int? { self.staticString.utf8CodeUnitCount }
 }
 
-public protocol EncodingField: ~Escapable {
+public protocol SerializationField: ~Escapable {
     
     @_alwaysEmitIntoClient
     @inline(__always)
@@ -454,19 +615,17 @@ public protocol EncodingField: ~Escapable {
 
 }
 
-public protocol StaticStringEncodingField: EncodingField, ~Escapable {
+public protocol StaticStringSerializationField: SerializationField, ~Escapable {
     @inline(__always)
     var staticString: StaticString { get }
 }
 
-public protocol StaticStringCodingField: StaticStringDecodingField, StaticStringEncodingField, ~Escapable { }
-
-public extension StaticStringCodingField where Self: ~Escapable {
+public extension StaticStringSerializationField where Self: StaticStringDeserializationField, Self: ~Escapable {
     @_alwaysEmitIntoClient
     @inline(__always)
 //    var utf8Span: UTF8Span { @_lifetime(borrow self) get }
     func withUTF8Span<T: ~Copyable, E>(_ closure: (UTF8Span) throws(E) -> T) throws(E) -> T {
-        try self.staticString.withUTF8SpanForCodable(closure)
+        try self.staticString.withUTF8SpanForSerializable(closure)
     }
 }
 
@@ -474,7 +633,7 @@ public extension StaticStringCodingField where Self: ~Escapable {
 extension StaticString {
     @_alwaysEmitIntoClient
     @inline(__always)
-    internal func withUTF8SpanForCodable<T: ~Copyable, E>(_ closure: (UTF8Span) throws(E) -> T) throws(E) -> T {
+    package func withUTF8SpanForSerializable<T: ~Copyable, E>(_ closure: (UTF8Span) throws(E) -> T) throws(E) -> T {
         if self.hasPointerRepresentation {
             let utf8Span = UTF8Span(unchecked: .init(_unsafeStart: self.utf8Start, count: self.utf8CodeUnitCount), isKnownASCII: isASCII)
             return try closure(utf8Span)
@@ -489,34 +648,34 @@ extension StaticString {
     }
 }
 
-public protocol CodingStringKeyRepresentable: ~Copyable {
-    associatedtype KeyDecodingVisitor: DecodingStringVisitor & ~Copyable where KeyDecodingVisitor.DecodedValue == Self
-    static var codingStringKeyVisitor: KeyDecodingVisitor { get }
+public protocol StructureKeyRepresentable: ~Copyable {
+    associatedtype KeyDeserializationVisitor: DeserializationStringVisitor & ~Copyable where KeyDeserializationVisitor.DeserializedValue == Self
+    static var serializationStringKeyVisitor: KeyDeserializationVisitor { get }
     
-    func withCodingStringUTF8Span<R, E>(_ body: (UTF8Span) throws(E) -> R) throws(E) -> R
+    func withSerializationStringUTF8Span<R, E>(_ body: (UTF8Span) throws(E) -> R) throws(E) -> R
 }
 
-extension String: CodingStringKeyRepresentable {
-    public static var codingStringKeyVisitor: String.Visitor {
+extension String: StructureKeyRepresentable {
+    public static var serializationStringKeyVisitor: String.Visitor {
         String.Visitor()
     }
     
-    public func withCodingStringUTF8Span<R, E>(_ body: (UTF8Span) throws(E) -> R) throws(E) -> R {
+    public func withSerializationStringUTF8Span<R, E>(_ body: (UTF8Span) throws(E) -> R) throws(E) -> R {
         try body(self.utf8Span)
     }
 }
 
-extension Int: CodingStringKeyRepresentable {
-    public struct KeyDecodingVisitor: DecodingStringVisitor {
-        public typealias DecodedValue = Int
+extension Int: StructureKeyRepresentable {
+    public struct KeyDeserializationVisitor: DeserializationStringVisitor {
+        public typealias DeserializedValue = Int
         
         public init() {}
         
-        public func visitUTF8Bytes(_ buffer: UTF8Span) throws(CodingError.Decoding) -> Int {
+        public func visitUTF8Bytes(_ buffer: UTF8Span) throws(DeserializationError) -> Int {
             // Try to parse directly from UTF8 bytes for efficiency
             let bytes = buffer.span
             guard bytes.count > 0 else {
-                throw CodingError.dataCorrupted(debugDescription: "Empty string cannot be converted to Int key")
+                throw DeserializationError.dataCorrupted(debugDescription: "Empty string cannot be converted to Int key")
             }
             
             var result = 0
@@ -528,12 +687,12 @@ extension Int: CodingStringKeyRepresentable {
                 isNegative = true
                 startIndex &+= 1
                 guard startIndex < bytes.count else {
-                    throw CodingError.dataCorrupted(debugDescription: "String '-' cannot be converted to Int key")
+                    throw DeserializationError.dataCorrupted(debugDescription: "String '-' cannot be converted to Int key")
                 }
             } else if bytes[startIndex] == UInt8(ascii: "+") {
                 startIndex &+= 1
                 guard startIndex < bytes.count else {
-                    throw CodingError.dataCorrupted(debugDescription: "String '+' cannot be converted to Int key")
+                    throw DeserializationError.dataCorrupted(debugDescription: "String '+' cannot be converted to Int key")
                 }
             }
             
@@ -541,18 +700,18 @@ extension Int: CodingStringKeyRepresentable {
             for i in startIndex..<bytes.count {
                 let byte = bytes[i]
                 guard byte >= UInt8(ascii: "0") && byte <= UInt8(ascii: "9") else {
-                    throw CodingError.dataCorrupted(debugDescription: "String with non-digit character cannot be converted to Int key")
+                    throw DeserializationError.dataCorrupted(debugDescription: "String with non-digit character cannot be converted to Int key")
                 }
                 
                 let digit = Int(byte - UInt8(ascii: "0"))
                 let (newResult, overflow) = result.multipliedReportingOverflow(by: 10)
                 guard !overflow else {
-                    throw CodingError.dataCorrupted(debugDescription: "Integer overflow when converting string to Int key")
+                    throw DeserializationError.dataCorrupted(debugDescription: "Integer overflow when converting string to Int key")
                 }
                 
                 let (finalResult, addOverflow) = newResult.addingReportingOverflow(digit)
                 guard !addOverflow else {
-                    throw CodingError.dataCorrupted(debugDescription: "Integer overflow when converting string to Int key")
+                    throw DeserializationError.dataCorrupted(debugDescription: "Integer overflow when converting string to Int key")
                 }
                 
                 result = finalResult
@@ -561,33 +720,33 @@ extension Int: CodingStringKeyRepresentable {
             return isNegative ? -result : result
         }
         
-        public func visitString(_ string: String) throws(CodingError.Decoding) -> Int {
+        public func visitString(_ string: String) throws(DeserializationError) -> Int {
             // Fallback to standard parsing for String case
             guard let intValue = Int(string) else {
-                throw CodingError.dataCorrupted(debugDescription: "String '\(string)' cannot be converted to Int key")
+                throw DeserializationError.dataCorrupted(debugDescription: "String '\(string)' cannot be converted to Int key")
             }
             return intValue
         }
     }
     
-    public static var codingStringKeyVisitor: KeyDecodingVisitor {
-        KeyDecodingVisitor()
+    public static var serializationStringKeyVisitor: KeyDeserializationVisitor {
+        KeyDeserializationVisitor()
     }
     
-    public func withCodingStringUTF8Span<R, E>(_ body: (UTF8Span) throws(E) -> R) throws(E) -> R {
+    public func withSerializationStringUTF8Span<R, E>(_ body: (UTF8Span) throws(E) -> R) throws(E) -> R {
         try self.withDecimalDescriptionUTF8Span(body)
     }
 }
 
 extension String {
-    public struct Visitor: DecodingStringVisitor {
-        public typealias DecodedValue = String
+    public struct Visitor: DeserializationStringVisitor {
+        public typealias DeserializedValue = String
         
-        public func visitString(_ string: String) throws(CodingError.Decoding) -> DecodedValue {
+        public func visitString(_ string: String) throws(DeserializationError) -> DeserializedValue {
             return string
         }
         
-        public func visitUTF8Bytes(_ buffer: UTF8Span) throws(CodingError.Decoding) -> String {
+        public func visitUTF8Bytes(_ buffer: UTF8Span) throws(DeserializationError) -> String {
             String(copying: buffer)
         }
     }
@@ -596,13 +755,13 @@ extension String {
 extension Bool {
     @frozen
     @usableFromInline
-    struct Visitor: DecodingBoolVisitor {
+    struct Visitor: DeserializationBoolVisitor {
         @usableFromInline
-        typealias DecodedValue = Bool
+        typealias DeserializedValue = Bool
         
         @_alwaysEmitIntoClient
         @inline(__always)
-        func visit(_ bool: Bool) throws(CodingError.Decoding) -> Bool { bool }
+        func visit(_ bool: Bool) throws(DeserializationError) -> Bool { bool }
         
         @_alwaysEmitIntoClient
         @inline(__always)
@@ -610,84 +769,84 @@ extension Bool {
     }
 }
 
-struct IntegerVisitor<DecodedValue: FixedWidthInteger>: DecodingNumberVisitor {
-    @inline(__always) func visit(_ integer: DecodedValue) throws(CodingError.Decoding) -> DecodedValue { integer }
-    @inline(__always) func visit(_ integer: Int64) throws(CodingError.Decoding) -> DecodedValue {
-        guard let exact = DecodedValue(exactly: integer) else {
+struct IntegerVisitor<DeserializedValue: FixedWidthInteger>: DeserializationNumberVisitor {
+    @inline(__always) func visit(_ integer: DeserializedValue) throws(DeserializationError) -> DeserializedValue { integer }
+    @inline(__always) func visit(_ integer: Int64) throws(DeserializationError) -> DeserializedValue {
+        guard let exact = DeserializedValue(exactly: integer) else {
             fatalError("TODO: Error")
         }
         return exact
     }
-    @inline(__always) func visit(_ integer: Int128) throws(CodingError.Decoding) -> DecodedValue {
-        guard let exact = DecodedValue(exactly: integer) else {
+    @inline(__always) func visit(_ integer: Int128) throws(DeserializationError) -> DeserializedValue {
+        guard let exact = DeserializedValue(exactly: integer) else {
             fatalError("TODO: Error")
         }
         return exact
     }
-    @inline(__always) func visit(_ integer: UInt64) throws(CodingError.Decoding) -> DecodedValue {
-        guard let exact = DecodedValue(exactly: integer) else {
+    @inline(__always) func visit(_ integer: UInt64) throws(DeserializationError) -> DeserializedValue {
+        guard let exact = DeserializedValue(exactly: integer) else {
             fatalError("TODO: Error")
         }
         return exact
     }
-    @inline(__always) func visit(_ integer: UInt128) throws(CodingError.Decoding) -> DecodedValue {
-        guard let exact = DecodedValue(exactly: integer) else {
+    @inline(__always) func visit(_ integer: UInt128) throws(DeserializationError) -> DeserializedValue {
+        guard let exact = DeserializedValue(exactly: integer) else {
             fatalError("TODO: Error")
         }
         return exact
     }
-    @inline(__always) func visit(_ float: Float) throws(CodingError.Decoding) -> DecodedValue {
-        guard let exact = DecodedValue(exactly: float) else {
+    @inline(__always) func visit(_ float: Float) throws(DeserializationError) -> DeserializedValue {
+        guard let exact = DeserializedValue(exactly: float) else {
             fatalError("TODO: Error")
         }
         return exact
     }
-    @inline(__always) func visit(_ double: Double) throws(CodingError.Decoding) -> DecodedValue {
-        guard let exact = DecodedValue(exactly: double) else {
+    @inline(__always) func visit(_ double: Double) throws(DeserializationError) -> DeserializedValue {
+        guard let exact = DeserializedValue(exactly: double) else {
             fatalError("TODO: Error")
         }
         return exact
     }
 }
 
-struct FloatingPointVisitor<DecodedValue: BinaryFloatingPoint>: DecodingNumberVisitor {
-    @inline(__always) func visit(_ fp: DecodedValue) throws(CodingError.Decoding) -> DecodedValue { fp }
-    @inline(__always) func visit(_ integer: Int64) throws(CodingError.Decoding) -> DecodedValue {
-        guard let exact = DecodedValue(exactly: integer) else {
+struct FloatingPointVisitor<DeserializedValue: BinaryFloatingPoint>: DeserializationNumberVisitor {
+    @inline(__always) func visit(_ fp: DeserializedValue) throws(DeserializationError) -> DeserializedValue { fp }
+    @inline(__always) func visit(_ integer: Int64) throws(DeserializationError) -> DeserializedValue {
+        guard let exact = DeserializedValue(exactly: integer) else {
             fatalError("TODO: Error")
         }
         return exact
     }
-    @inline(__always) func visit(_ integer: Int128) throws(CodingError.Decoding) -> DecodedValue {
-        guard let exact = DecodedValue(exactly: integer) else {
+    @inline(__always) func visit(_ integer: Int128) throws(DeserializationError) -> DeserializedValue {
+        guard let exact = DeserializedValue(exactly: integer) else {
             fatalError("TODO: Error")
         }
         return exact
     }
-    @inline(__always) func visit(_ integer: UInt64) throws(CodingError.Decoding) -> DecodedValue {
-        guard let exact = DecodedValue(exactly: integer) else {
+    @inline(__always) func visit(_ integer: UInt64) throws(DeserializationError) -> DeserializedValue {
+        guard let exact = DeserializedValue(exactly: integer) else {
             fatalError("TODO: Error")
         }
         return exact
     }
-    @inline(__always) func visit(_ integer: UInt128) throws(CodingError.Decoding) -> DecodedValue {
-        guard let exact = DecodedValue(exactly: integer) else {
+    @inline(__always) func visit(_ integer: UInt128) throws(DeserializationError) -> DeserializedValue {
+        guard let exact = DeserializedValue(exactly: integer) else {
             fatalError("TODO: Error")
         }
         return exact
     }
-    @inline(__always) func visit(_ float: Float) throws(CodingError.Decoding) -> DecodedValue {
+    @inline(__always) func visit(_ float: Float) throws(DeserializationError) -> DeserializedValue {
         if float.isNaN { return .nan }
         
-        guard let exact = DecodedValue(exactly: float) else {
+        guard let exact = DeserializedValue(exactly: float) else {
             fatalError("TODO: Error")
         }
         return exact
     }
-    @inline(__always) func visit(_ double: Double) throws(CodingError.Decoding) -> DecodedValue {
+    @inline(__always) func visit(_ double: Double) throws(DeserializationError) -> DeserializedValue {
         if double.isNaN { return .nan }
         
-        guard let exact = DecodedValue(exactly: double) else {
+        guard let exact = DeserializedValue(exactly: double) else {
             fatalError("TODO: Error")
         }
         return exact
@@ -740,7 +899,7 @@ extension BinaryInteger {
 }
 
 // TODO: Adopt UniqueArray publicly.
-public struct CodingPath: Sendable {
+public struct StructurePath: Sendable {
     public var components: [Component]
     
     public init(_ components: [Component]) {
@@ -748,7 +907,7 @@ public struct CodingPath: Sendable {
     }
 }
 
-extension CodingPath: CustomStringConvertible, CustomDebugStringConvertible {
+extension StructurePath: CustomStringConvertible, CustomDebugStringConvertible {
     public var description: String {
         components.reduce(into: "") {
             $0.append($1.pathDescription(asFirst: $0.isEmpty))
@@ -760,7 +919,7 @@ extension CodingPath: CustomStringConvertible, CustomDebugStringConvertible {
     }
 }
 
-extension CodingPath {
+extension StructurePath {
     public enum Component: Sendable {
         case stringKey(String)
         case integerKey(Int)
@@ -768,31 +927,31 @@ extension CodingPath {
     }
 }
 
-extension CodingPath {
-    public func appending(_ key: String) -> CodingPath {
+extension StructurePath {
+    public func appending(_ key: String) -> StructurePath {
         .init(self.components + [.stringKey(key)])
     }
-    public func appending(index: Int) -> CodingPath {
+    public func appending(index: Int) -> StructurePath {
         .init(self.components + [.index(index)])
     }
     @usableFromInline
-    internal mutating func replaceLast(with key: String) {
+    package mutating func replaceLast(with key: String) {
         self.components = self.components.dropLast() + [.stringKey(key)]
     }
     @usableFromInline
-    internal mutating func replaceLast(withIndex idx: Int) {
+    package mutating func replaceLast(withIndex idx: Int) {
         self.components = self.components.dropLast() + [.index(idx)]
     }
     @usableFromInline
-    internal mutating func incrementLast() {
+    package mutating func incrementLast() {
         guard case let .index(idx) = components.last else {
-            fatalError("Wrong coding path component type")
+            fatalError("Wrong serialization path component type")
         }
         self.components = self.components.dropLast() + [.index(idx + 1)]
     }
 }
 
-extension CodingPath.Component: CustomStringConvertible, CustomDebugStringConvertible {
+extension StructurePath.Component: CustomStringConvertible, CustomDebugStringConvertible {
     public var description: String {
         switch self {
         case .stringKey(let string): string
@@ -806,7 +965,7 @@ extension CodingPath.Component: CustomStringConvertible, CustomDebugStringConver
     }
 }
 
-extension CodingPath.Component {
+extension StructurePath.Component {
     internal func pathDescription(asFirst: Bool) -> String {
         switch self {
         case .stringKey(let string): (asFirst ? "" : ".") + string
@@ -816,8 +975,8 @@ extension CodingPath.Component {
     }
 }
 #if !hasFeature(Embedded)
-extension CodingPath {
-    /// Converts the coding path components to an array of `CodingKey` values
+extension StructurePath {
+    /// Converts the serialization path components to an array of `CodingKey` values
     /// for use with traditional `Decoder` APIs.
     public func toCodingKeys() -> [any CodingKey] {
         components.map { component in
@@ -866,118 +1025,55 @@ private struct _IntCodingKey: CodingKey {
 }
 #endif
 
-protocol JSONByteIterator: ~Copyable, ~Escapable {
-    mutating func nextByte() throws(JSONError) -> UInt8?
-    mutating func finish() throws(JSONError)
+/// Deserializes Base64 text that is contiguous in memory into chunks of bytes.
+///
+/// Each chunk is a whole number of four-character groups, so no state carries from one chunk
+/// to the next. The deserialization itself is `Base64._deserialize`, which only vectorizes large inputs, hence the
+/// large chunks: 1024 four-character groups deserialize to 3072 bytes.
+package struct Base64ChunkIterator: DeserializationBytesIterator, ~Copyable, ~Escapable {
+    private static var charactersPerChunk: Int { 4096 }
+
+    private let text: Span<UInt8>
+    private var offset = 0
+    private var scratch = InlineArray<3072, UInt8>(repeating: 0)
+    package let byteCountHint: Int?
+
+    @_lifetime(copy text)
+    package init(text: Span<UInt8>) {
+        self.text = text
+        self.byteCountHint = Base64.deserializedLength(of: text)
+    }
+
+    @_lifetime(&self)
+    package mutating func nextChunk() throws(DeserializationError) -> RawSpan? {
+        guard byteCountHint != nil else { throw Base64.DecodingError.invalidLength.serializationError }
+        guard offset < text.count else { return nil }
+        let end = min(offset &+ Self.charactersPerChunk, text.count)
+        // Padding is only valid at the very end of the text.
+        if end < text.count, text[end &- 1] == Base64.serializePaddingCharacter {
+            throw Base64.DecodingError.unexpectedPaddingCharacter.serializationError
+        }
+        var count = 0
+        do throws(Base64.DecodingError) {
+            var output = scratch.mutableSpan
+            count = try Base64._deserialize(from: text.extracting(offset..<end), into: &output)
+        } catch {
+            throw error.serializationError
+        }
+        offset = end
+        return scratch.span.bytes.extracting(first: count)
+    }
 }
 
-/**
- Padding character used when the number of bytes to encode is not divisible by 3
- */
-private let base64Padding : UInt8 = 61 // =
-
-// This table maps byte values 0-127, input bytes >127 are always invalid.
-// Map the ASCII characters "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/" -> 0...63
-// Map '=' (ASCII 61) to 0x40.
-// All other values map to 0x7f. This allows '=' and invalid bytes to be checked together by testing bit 6 (0x40).
-private let base64Decode: StaticString = """
-\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\
-\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\
-\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\u{3e}\u{7f}\u{7f}\u{7f}\u{3f}\
-\u{34}\u{35}\u{36}\u{37}\u{38}\u{39}\u{3a}\u{3b}\u{3c}\u{3d}\u{7f}\u{7f}\u{7f}\u{40}\u{7f}\u{7f}\
-\u{7f}\u{00}\u{01}\u{02}\u{03}\u{04}\u{05}\u{06}\u{07}\u{08}\u{09}\u{0a}\u{0b}\u{0c}\u{0d}\u{0e}\
-\u{0f}\u{10}\u{11}\u{12}\u{13}\u{14}\u{15}\u{16}\u{17}\u{18}\u{19}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}\
-\u{7f}\u{1a}\u{1b}\u{1c}\u{1d}\u{1e}\u{1f}\u{20}\u{21}\u{22}\u{23}\u{24}\u{25}\u{26}\u{27}\u{28}\
-\u{29}\u{2a}\u{2b}\u{2c}\u{2d}\u{2e}\u{2f}\u{30}\u{31}\u{32}\u{33}\u{7f}\u{7f}\u{7f}\u{7f}\u{7f}
-"""
-
-internal
-struct JSONBase64ByteIterator<B64ByteIterator: JSONByteIterator & ~Copyable & ~Escapable>: DecodingBytesIterator, ~Copyable, ~Escapable {
-    var iterator: B64ByteIterator
-
-    var currentByte: UInt8 = 0
-    var validCharacterCount = 0
-    var paddingCount = 0
-    var index = 0
-    var foundCloseQuote = false
-
-    @_lifetime(copy iterator)
-    init(iterator: consuming B64ByteIterator) {
-        self.iterator = iterator
-    }
-
-    @_lifetime(self: copy self)
-    mutating func finish() throws(JSONError) {
-        // TODO: This check presumes that the client has already processed all the bytes. What is the right thing to do if they don't?
-        guard (validCharacterCount + paddingCount) % 4 == 0 else {
-            // Invalid character count of valid input characters.
-            fatalError("Incorrect number of input bytes")
-        }
-        try iterator.finish()
-    }
-
-    @_lifetime(self: copy self)
-    mutating func processByte(_ base64Char: UInt8) throws(CodingError.Decoding) -> UInt8? {
-        var value: UInt8 = 0
-
-        if base64Char >= base64Decode.utf8CodeUnitCount {
-            fatalError("Invalid base64 character: \(base64Char)")
-        } else {
-            value = base64Decode.utf8Start[Int(base64Char)]
-            if value & 0x40 == 0x40 {       // Input byte is either '=' or an invalid value.
-                if value == 0x7f {
-                    fatalError("Invalid base64 character: \(base64Char)")
-                } else if value == 0x40 {   // '=' padding at end of input.
-                    paddingCount += 1
-                    return nil
-                }
-            }
-        }
-
-        validCharacterCount += 1
-
-        // Padding found in the middle of the sequence is invalid.
-        if paddingCount > 0 {
-            fatalError("Invalid bas64. Padding not at end of input.")
-        }
-
-        switch index {
-        case 0:
-            currentByte = (value << 2)
-            index = 1
-            return nil
-        case 1:
-            let byteToReturn = currentByte | (value >> 4)
-            currentByte = (value << 4)
-            index = 2
-            return byteToReturn
-        case 2:
-            let byteToReturn = currentByte | (value >> 2)
-            currentByte = (value << 6)
-            index = 3
-            return byteToReturn
-        case 3:
-            let byteToReturn = currentByte | value
-            index = 0
-            return byteToReturn
-        default:
-            fatalError("Invalid state")
-        }
-    }
-
-    @usableFromInline
-    mutating func next() throws(CodingError.Decoding) -> UInt8? {
-        do {
-            while true {
-                guard let nextChar = try iterator.nextByte() else {
-                    return nil
-                }
-                if let outputByte = try self.processByte(nextChar) {
-                    return outputByte
-                }
-            }
-        } catch {
-            fatalError("TODO: I don't know how to implement this conversion.")
+extension Base64.DecodingError {
+    var serializationError: DeserializationError {
+        switch self {
+        case .invalidLength:
+            DeserializationError.dataCorrupted(debugDescription: "Invalid Base64 data: the length is not a multiple of four")
+        case .invalidCharacter(let byte):
+            DeserializationError.dataCorrupted(debugDescription: "Invalid Base64 data: unexpected byte \(byte)")
+        case .unexpectedPaddingCharacter:
+            DeserializationError.dataCorrupted(debugDescription: "Invalid Base64 data: unexpected padding")
         }
     }
 }

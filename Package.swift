@@ -16,10 +16,6 @@ import CompilerPluginSupport
 
 // Embedded Swift: every library target must also build with
 // `--toolset Toolsets/Embedded.json` (see .github/workflows/pull_request.yml).
-//
-// NOTE: Directories already use their final names (Serialization, SerializationMacros, ...).
-// The target/module names below are still the imported NewCodable names; they will be
-// renamed, and the JSON code split into SerializationJSON, in a later step.
 
 var dependencies: [Package.Dependency] = []
 
@@ -48,12 +44,13 @@ let package = Package(
     name: "swift-serialization",
     platforms: [.macOS("27"), .iOS("27"), .tvOS("27"), .watchOS("27"), .visionOS("27")],
     products: [
-        .library(name: "NewCodable", targets: ["NewCodable"]),
+        .library(name: "Serialization", targets: ["Serialization"]),
+        .library(name: "SerializationJSON", targets: ["SerializationJSON"]),
     ],
     dependencies: dependencies,
     targets: [
         .macro(
-            name: "NewCodableMacros",
+            name: "SerializationMacros",
             dependencies: [
                 .product(name: "SwiftSyntax", package: "swift-syntax"),
                 .product(name: "SwiftSyntaxMacros", package: "swift-syntax"),
@@ -65,9 +62,9 @@ let package = Package(
             swiftSettings: macroSwiftSettings
         ),
         .target(
-            name: "NewCodable",
+            name: "Serialization",
             dependencies: [
-                "NewCodableMacros",
+                "SerializationMacros",
                 .product(name: "OrderedCollections", package: "swift-collections"),
                 .product(name: "BasicContainers", package: "swift-collections"),
             ],
@@ -80,18 +77,35 @@ let package = Package(
             ]
         ),
         .target(
-            name: "NewCodableCompileSmokeTest",
-            dependencies: ["NewCodable"],
+            name: "SerializationJSON",
+            dependencies: [
+                "Serialization",
+                "SerializationMacros",
+                .product(name: "OrderedCollections", package: "swift-collections"),
+                .product(name: "BasicContainers", package: "swift-collections"),
+            ],
+            path: "Sources/SerializationJSON",
+            swiftSettings: [
+                .enableExperimentalFeature("BuiltinModule"),
+                .enableExperimentalFeature("Lifetimes"),
+                .enableExperimentalFeature("SuppressedAssociatedTypesWithDefaults"),
+                .enableUpcomingFeature("MemberImportVisibility"),
+            ]
+        ),
+        .target(
+            name: "SerializationCompileSmokeTest",
+            dependencies: ["Serialization", "SerializationJSON"],
             path: "Sources/CompileSmokeTest"
         ),
 
         // Tests may use Foundation (FoundationEssentials where available) but the library must not.
-        // FoundationSupport/ holds temporary copies of the Foundation conformances for NewCodable
+        // FoundationSupport/ holds temporary copies of the Foundation conformances for Serialization
         // that will live in swift-foundation once the dependency is reversed.
         .testTarget(
-            name: "NewCodableTests",
+            name: "SerializationTests",
             dependencies: [
-                "NewCodable",
+                "Serialization",
+                "SerializationJSON",
                 .product(name: "OrderedCollections", package: "swift-collections"),
                 .product(name: "BasicContainers", package: "swift-collections"),
             ],
@@ -109,9 +123,9 @@ let package = Package(
             ]
         ),
         .testTarget(
-            name: "NewCodableMacrosTests",
+            name: "SerializationMacrosTests",
             dependencies: [
-                "NewCodableMacros",
+                "SerializationMacros",
                 .product(name: "SwiftSyntaxMacrosTestSupport", package: "swift-syntax"),
             ],
             path: "Tests/SerializationMacrosTests",

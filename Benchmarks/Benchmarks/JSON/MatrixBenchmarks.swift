@@ -13,9 +13,10 @@
 import Benchmark
 import BasicContainers
 import Foundation
-import NewCodable
+import Serialization
+import SerializationJSON
 
-// A 32x32 matrix of 0/1 values, used to compare array-decoding strategies.
+// A 32x32 matrix of 0/1 values, used to compare array-deserialization strategies.
 private let matrixData = Data("""
 [
 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
@@ -53,51 +54,51 @@ private let matrixData = Data("""
 ]
 """.utf8)
 
-private struct SequenceEachArray: JSONDecodable {
+private struct SequenceEachArray: JSONDeserializable {
     let array: [UInt8]
 
-    static func decode<D: JSONDecoderProtocol & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
+    static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
         var res = [UInt8]()
-        try decoder.decodeArray { seqDecoder throws(CodingError.Decoding) in
-            try seqDecoder.decodeEachElement { elementDecoder throws(CodingError.Decoding) in
-                res.append(try elementDecoder.decode(UInt8.self))
+        try deserializer.deserializeArray { seqDeserializer throws(DeserializationError) in
+            try seqDeserializer.deserializeEachElement { elementDeserializer throws(DeserializationError) in
+                res.append(try elementDeserializer.deserialize(UInt8.self))
             }
         }
         return .init(array: res)
     }
 }
 
-private struct SequenceEachUniqueArray: JSONDecodable & ~Copyable {
+private struct SequenceEachUniqueArray: JSONDeserializable & ~Copyable {
     let array: UniqueArray<UInt8>
 
-    static func decode<D: JSONDecoderProtocol & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
+    static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
         var res = UniqueArray<UInt8>()
-        try decoder.decodeArray { seqDecoder throws(CodingError.Decoding) in
-            try seqDecoder.decodeEachElement { elementDecoder throws(CodingError.Decoding) in
-                res.append(try elementDecoder.decode(UInt8.self))
+        try deserializer.deserializeArray { seqDeserializer throws(DeserializationError) in
+            try seqDeserializer.deserializeEachElement { elementDeserializer throws(DeserializationError) in
+                res.append(try elementDeserializer.deserialize(UInt8.self))
             }
         }
         return .init(array: res)
     }
 }
 
-private struct SequenceInlineArray: JSONDecodable & ~Copyable {
+private struct SequenceInlineArray: JSONDeserializable & ~Copyable {
     let array: InlineArray<1024, UInt8>
 
-    static func decode<D: JSONDecoderProtocol & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-        let res = try decoder.decode(InlineArray<1024, UInt8>.self)
+    static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        let res = try deserializer.deserialize(InlineArray<1024, UInt8>.self)
         return .init(array: res)
     }
 }
 
-private struct SequenceEachInlineArray: JSONDecodable & ~Copyable {
+private struct SequenceEachInlineArray: JSONDeserializable & ~Copyable {
     let array: InlineArray<1024, UInt8>
 
-    static func decode<D: JSONDecoderProtocol & ~Escapable>(from decoder: inout D) throws(CodingError.Decoding) -> Self {
-        let res = try InlineArray<1024, UInt8> { span throws(CodingError.Decoding) in
-            try decoder.decodeArray { seqDecoder throws(CodingError.Decoding) in
-                try seqDecoder.decodeEachElement { elementDecoder throws(CodingError.Decoding) in
-                    span.append(try elementDecoder.decode(UInt8.self))
+    static func deserialize<D: JSONDeserializerProtocol & ~Escapable>(from deserializer: inout D) throws(DeserializationError) -> Self {
+        let res = try InlineArray<1024, UInt8> { span throws(DeserializationError) in
+            try deserializer.deserializeArray { seqDeserializer throws(DeserializationError) in
+                try seqDeserializer.deserializeEachElement { elementDeserializer throws(DeserializationError) in
+                    span.append(try elementDeserializer.deserialize(UInt8.self))
                 }
             }
         }
@@ -106,40 +107,40 @@ private struct SequenceEachInlineArray: JSONDecodable & ~Copyable {
 }
 
 func registerMatrixBenchmarks() {
-    Benchmark("matrix-decode-old", configuration: .standard) { benchmark in
-        let decoder = JSONDecoder()
+    Benchmark("matrix-deserialize-codable", configuration: .standard) { benchmark in
+        let deserializer = JSONDecoder()
         for _ in benchmark.scaledIterations {
-            blackHole(try! decoder.decode([UInt8].self, from: matrixData))
+            blackHole(try! deserializer.decode([UInt8].self, from: matrixData))
         }
     }
-    Benchmark("matrix-decode-new-array", configuration: .standard) { benchmark in
-        let decoder = NewJSONDecoder()
+    Benchmark("matrix-deserialize-json-array", configuration: .standard) { benchmark in
+        let deserializer = JSONDeserializer()
         for _ in benchmark.scaledIterations {
-            blackHole(try! decoder.decode([UInt8].self, from: matrixData))
+            blackHole(try! deserializer.deserialize([UInt8].self, from: matrixData))
         }
     }
-    Benchmark("matrix-decode-new-sequence-each", configuration: .standard) { benchmark in
-        let decoder = NewJSONDecoder()
+    Benchmark("matrix-deserialize-json-sequence-each", configuration: .standard) { benchmark in
+        let deserializer = JSONDeserializer()
         for _ in benchmark.scaledIterations {
-            blackHole(try! decoder.decode(SequenceEachArray.self, from: matrixData))
+            blackHole(try! deserializer.deserialize(SequenceEachArray.self, from: matrixData))
         }
     }
-    Benchmark("matrix-decode-new-sequence-each-unique", configuration: .standard) { benchmark in
-        let decoder = NewJSONDecoder()
+    Benchmark("matrix-deserialize-json-sequence-each-unique", configuration: .standard) { benchmark in
+        let deserializer = JSONDeserializer()
         for _ in benchmark.scaledIterations {
-            blackHoleNoncopyable(try! decoder.decode(SequenceEachUniqueArray.self, from: matrixData))
+            blackHoleNoncopyable(try! deserializer.deserialize(SequenceEachUniqueArray.self, from: matrixData))
         }
     }
-    Benchmark("matrix-decode-new-sequence-inline", configuration: .standard) { benchmark in
-        let decoder = NewJSONDecoder()
+    Benchmark("matrix-deserialize-json-sequence-inline", configuration: .standard) { benchmark in
+        let deserializer = JSONDeserializer()
         for _ in benchmark.scaledIterations {
-            blackHoleNoncopyable(try! decoder.decode(SequenceInlineArray.self, from: matrixData))
+            blackHoleNoncopyable(try! deserializer.deserialize(SequenceInlineArray.self, from: matrixData))
         }
     }
-    Benchmark("matrix-decode-new-sequence-each-inline", configuration: .standard) { benchmark in
-        let decoder = NewJSONDecoder()
+    Benchmark("matrix-deserialize-json-sequence-each-inline", configuration: .standard) { benchmark in
+        let deserializer = JSONDeserializer()
         for _ in benchmark.scaledIterations {
-            blackHoleNoncopyable(try! decoder.decode(SequenceEachInlineArray.self, from: matrixData))
+            blackHoleNoncopyable(try! deserializer.deserialize(SequenceEachInlineArray.self, from: matrixData))
         }
     }
 }

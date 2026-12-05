@@ -10,58 +10,65 @@
 //
 //===----------------------------------------------------------------------===//
 
-import NewCodable
+import Serialization
+import SerializationJSON
 
-// Structs borrowed from NewCodableTests
+// Structs borrowed from SerializationTests
 
-/// A JSON-specific decoding strategy that extracts the JSONPrimtivie.Number
-/// of a JSON number using `decodeNumber()` on `JSONDecoderProtocol`.
-struct JSONNumberDecodingStrategy: JSONDecodingStrategy {
+/// A JSON-specific deserialization strategy that extracts the JSONPrimtivie.Number
+/// of a JSON number using `deserializeNumber()` on `JSONDeserializerProtocol`.
+struct JSONNumberDeserializationStrategy: JSONDeserializationStrategy {
     typealias Value = JSONPrimitive.Number
 
-    func decode(from decoder: inout some (JSONDecoderProtocol & ~Escapable)) throws(CodingError.Decoding) -> JSONPrimitive.Number {
-        return try decoder.decodeNumber()
+    func deserialize(from deserializer: inout some (JSONDeserializerProtocol & ~Escapable)) throws(DeserializationError) -> JSONPrimitive.Number {
+        return try deserializer.deserializeNumber()
     }
 }
 
-@JSONDecodable
-struct DecodableByJSONNumberAsString {
-    @DecodableBy(JSONNumberDecodingStrategy())
+@JSONDeserializable
+struct DeserializableByJSONNumberAsString {
+    @DeserializeBy(JSONNumberDeserializationStrategy())
     let price: JSONPrimitive.Number
     let name: String
 }
 
-@JSONCodable
-struct CodableByDictionaryWithLosslessKey {
-    @CodableBy([.losslessStringConversion : .pass])
+@JSONSerializable
+@JSONDeserializable
+struct SerializableByDictionaryWithLosslessKey {
+    @SerializeBy([.losslessStringConversion : .pass])
     let scores: [Int:String]
 }
 
-@JSONCodable
+@JSONSerializable
+@JSONDeserializable
 enum SimpleStatus: Equatable {
     case active
     case inactive
 }
 
-@JSONCodable
+@JSONSerializable
+@JSONDeserializable
 enum TaskStatus: Equatable {
-    @CodingKey("in_progress") case inProgress
+    @SerializedName("in_progress") case inProgress
     case done
 }
 
-@JSONCodable
+@JSONSerializable
+@JSONDeserializable
 enum FlexibleStatus: Equatable {
-    @DecodableAlias("in-progress") @CodingKey("in_progress") case inProgress
+    @DeserializationAlias("in-progress") @SerializedName("in_progress") case inProgress
     case done
 }
 
-@JSONCodable
+@JSONSerializable
+@JSONDeserializable
 enum Shape: Equatable {
     case circle(radius: Double)
     case point
 }
 
-@JSONCodable
+@JSONSerializable
+@JSONDeserializable
 enum Wrapper: Equatable {
     case single(Int)
     case pair(String, Int)
