@@ -315,16 +315,15 @@ public struct JSONDirectSerializer: JSONSerializerProtocol, ~Copyable, ~Escapabl
     }
     
     @inline(__always)
-    private consuming func serializeFloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ value: T) throws(SerializationError) {
-        if let string = try state.options.nonConformingFloatSerializationStrategy.handleNonConformingFloat(value) {
-            self.state.writer.serializeString(string, checkForEscapes: false)
-        } else {
-            var description = value.description
-            if description.hasSuffix(".0") {
-                description.removeLast(2)
+    private consuming func serializeFloat(_ value: some JSONFloatFormattable) throws(SerializationError) {
+        guard value.isFinite else {
+            // Infinities and NaN: what the strategy says to write, or its error.
+            if let string = try state.options.nonConformingFloatSerializationStrategy.handleNonConformingFloat(value) {
+                self.state.writer.serializeString(string, checkForEscapes: false)
             }
-            self.state.writer.serializeSimpleStringContents(description)
+            return
         }
+        self.state.writer.serializeFloatingPoint(value)
     }
     
     public consuming func serialize(_ value: Float) throws(SerializationError) {

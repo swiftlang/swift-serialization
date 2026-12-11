@@ -273,4 +273,24 @@ extension GrowableSerializationBytes {
         }
         _count += newBytes
     }
+
+    /// Lets `body` write straight into the spare capacity after the contents, then appends what it wrote.
+    ///
+    /// `body` gets a span of at least `minimumCapacity` bytes, which must be positive, whose contents are unspecified,
+    /// and returns how many bytes from the start of the span to append.
+    @inlinable @inline(__always)
+    package mutating func appendInPlace(minimumCapacity: Int, _ body: (inout MutableRawSpan) -> Int) {
+        precondition(minimumCapacity > 0, "appendInPlace needs a positive capacity")
+        if _capacity &- _count < minimumCapacity {
+            self.reserveCapacity(self.count + minimumCapacity)
+        }
+        let spareCount = _capacity &- _count
+        // Safe: there are `spareCount` (at least `minimumCapacity`, which is positive, so the pointer isn't nil)
+        // allocated bytes after the contents, and the span ends with this call.
+        let start = unsafe _pointer.unsafelyUnwrapped.advanced(by: _count)
+        var spare = unsafe MutableRawSpan(_unsafeStart: start, byteCount: spareCount)
+        let written = body(&spare)
+        precondition(written >= 0 && written <= spareCount, "appendInPlace wrote outside its span")
+        _count &+= written
+    }
 }
