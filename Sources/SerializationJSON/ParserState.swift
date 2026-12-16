@@ -218,12 +218,15 @@ extension JSONParserDeserializer {
             // Check if the visitor wants arbitrary precision numbers
             if visitor.prefersArbitraryPrecisionNumbers {
                 let start = reader.readOffset
-                let (_, _) = reader.skipNumber()
+                do throws(JSONError) {
+                    _ = try reader.skipValidatedNumber()
+                } catch {
+                    throw error.at(self.structurePath)
+                }
                 let end = reader.readOffset
                 
                 let numberSpan = reader.bytes.extracting(unchecked: start..<end)
-                // We're asserting here that `skipNumber` stops before any invalid JSON number bytes, which guarantees that we have ASCII.
-                // TODO: 0 length spans?
+                // `skipValidatedNumber` guarantees the span is a valid JSON number, so it is ASCII and non-empty.
                 let utf8Span = UTF8Span(unchecked: .init(_bytes: numberSpan), isKnownASCII: true)
                 return try visitor.visitArbitraryPrecisionNumber(utf8Span)
             }
@@ -279,7 +282,7 @@ extension JSONParserDeserializer {
                 case UInt8(ascii: "n"):
                     try reader.readNull() ^^ .jsonError
                 case UInt8(ascii: "-"), _asciiNumbers:
-                    reader.skipNumber()
+                    _ = try reader.skipValidatedNumber() ^^ .jsonError
                 case ._space, ._return, ._newline, ._tab:
                     assertionFailure("Expected that all white space is consumed")
                 default:
@@ -1168,11 +1171,9 @@ extension JSONParserDeserializer {
                     default:
                         return .pureInteger(0)
                     }
-                } else if firstDigit == ._dot || firstDigit == ._e || firstDigit == ._E {
-                    self.readOffset = startOffset
-                    return .retryAsFloatingPoint
                 } else {
-                    // This doesn't look like it's a number at all. Rewind.
+                    // This doesn't look like the start of a JSON number. Rewind.
+                    // A leading `.`, `e`, `E` or `+` is not a number: JSON numbers start with a digit or `-`.
                     self.readOffset = startOffset
                     return .notANumber
                 }
@@ -1220,6 +1221,7 @@ extension JSONParserDeserializer {
             @inline(__always)
             @_lifetime(self: copy self)
             mutating func parseInteger<Result: FixedWidthInteger>(as _: Result.Type) throws(JSONError) -> IntegerParseResult<Result> {
+                // RFC 8259 does not allow a leading `+`, so only `-` is handled specially.
                 switch peek() {
                 case ._minus:
                     moveReaderIndex(forwardBy: 1)
@@ -1230,9 +1232,6 @@ extension JSONParserDeserializer {
                         moveReaderIndex(forwardBy: -1)
                     }
                     return result
-                case ._plus:
-                    moveReaderIndex(forwardBy: 1)
-                    fallthrough
                 default:
                     return try _parseIntegerDigits(isNegative: false)
                 }
@@ -1286,7 +1285,7 @@ extension JSONParserDeserializer {
             @_lifetime(self: copy self)
             mutating func parseFloatingPoint<Result: BinaryFloatingPoint & PrevalidatedJSONNumberBufferConvertible>(as _: Result.Type) throws(JSONError) -> Result {
                 let startIndex = readOffset
-                let (_, hasExponent) = skipNumber()
+                let (_, hasExponent) = try skipNumber()
                 let endIndex = readOffset
                 
                 // strtod accepts hexadecimal floating point, which JSON doesn't. Number scanning stops at the `x`, which would let strtod read past the end of the number.
@@ -1315,11 +1314,11 @@ extension JSONParserDeserializer {
                     nullTerminatedBuffer[numberLength] = 0
                     
                     let nullTerminatedSpan = RawSpan(_unsafeBytes: UnsafeRawBufferPointer(nullTerminatedBuffer)).extracting(first: numberLength)
-                    return try Self.parseFloatingPointFromBuffer(nullTerminatedSpan, hasExponent: hasExponent, originalSource: bytes)
+                    return try Self.parseFloatingPointFromBuffer(nullTerminatedSpan, hasExponent: hasExponent, originalSource: bytes, numberStartOffset: startIndex)
                 } else {
                     // We can safely parse from the original buffer, because we know it has a non-number byte after it.
                     let numberBuffer = bytes.extracting(startIndex ..< endIndex)
-                    return try Self.parseFloatingPointFromBuffer(numberBuffer, hasExponent: hasExponent, originalSource: bytes)
+                    return try Self.parseFloatingPointFromBuffer(numberBuffer, hasExponent: hasExponent, originalSource: bytes, numberStartOffset: startIndex)
                 }
             }
             
@@ -1327,11 +1326,12 @@ extension JSONParserDeserializer {
             internal static func parseFloatingPointFromBuffer<Result: BinaryFloatingPoint & PrevalidatedJSONNumberBufferConvertible>(
                 _ numberBuffer: RawSpan,
                 hasExponent: Bool,
-                originalSource: RawSpan
+                originalSource: RawSpan,
+                numberStartOffset: Int
             ) throws(JSONError) -> Result {
                 // CHECK: Buffer is empty. Looks like a number.
                 // NOTE: numberBuffer may not be a subrange of originalSource!
-                let digitsStartOffset = try Self.prevalidateJSONNumber(from: numberBuffer, hasExponent: hasExponent, fullSource: originalSource)
+                let digitsStartOffset = try Self.prevalidateJSONNumber(from: numberBuffer, hasExponent: hasExponent, fullSource: originalSource, numberStartOffset: numberStartOffset)
 
                 if let floatingPoint = Result(prevalidatedBuffer: numberBuffer) {
                     // Check for overflow (which results in an infinite result), or rounding to zero.
@@ -1346,7 +1346,7 @@ extension JSONParserDeserializer {
                     }
                 }
                 // strtod refused the number; find out why.
-                if let error = Self.validateNumber(from: numberBuffer.extracting(unchecked: digitsStartOffset..<numberBuffer.byteCount), fullSource: originalSource) {
+                if let error = Self.validateNumber(from: numberBuffer.extracting(unchecked: digitsStartOffset..<numberBuffer.byteCount), fullSource: originalSource, numberStartOffset: numberStartOffset &+ digitsStartOffset) {
                     throw error
                 }
                 // Our own validation finds nothing wrong, so the two parsers disagree. That is a bug here, so trap in debug builds, but don't let untrusted input crash a release build.
@@ -1355,7 +1355,7 @@ extension JSONParserDeserializer {
                 throw JSONError.numberIsNotRepresentableInSwift(parsed: parsed)
             }
 
-            static func validateLeadingZero(in jsonBytes: borrowing RawSpan, fullSource: borrowing RawSpan) throws(JSONError) {
+            static func validateLeadingZero(in jsonBytes: borrowing RawSpan, zeroOffset: Int, fullSource: borrowing RawSpan) throws(JSONError) {
                 // Leading zeros are very restricted.
                 if jsonBytes.isEmpty {
                     // Yep, this is valid.
@@ -1366,47 +1366,45 @@ extension JSONParserDeserializer {
                     // This is valid after a leading zero.
                     return
                 case _asciiNumbers:
-                    // TODO: This doesn't work any more, since the offsets don't translate.
-                    throw JSONError.numberWithLeadingZero(location: .countingLinesAndColumns(upTo: 0, in: fullSource))
+                    throw JSONError.numberWithLeadingZero(location: .countingLinesAndColumns(upTo: zeroOffset, in: fullSource))
                 case let byte: // default
-                    throw JSONError.unexpectedCharacter(context: "in number", ascii: byte, location: .countingLinesAndColumns(upTo: 0, in: fullSource))
+                    throw JSONError.unexpectedCharacter(context: "in number", ascii: byte, location: .countingLinesAndColumns(upTo: zeroOffset &+ 1, in: fullSource))
                 }
             }
 
             @usableFromInline
             static func prevalidateJSONNumber(
-                from jsonBytes: borrowing RawSpan, hasExponent: Bool, fullSource: borrowing RawSpan
+                from jsonBytes: borrowing RawSpan, hasExponent: Bool, fullSource: borrowing RawSpan, numberStartOffset: Int
             ) throws(JSONError) -> Int {
                 // Just make sure we (A) don't have a leading zero, and (B) We have at least one digit.
                 guard !jsonBytes.isEmpty else {
-                    preconditionFailure("Why was this function called, if there is no 0...9 or -")
+                    throw JSONError.unexpectedEndOfFile
                 }
                 let firstDigitOffset : Int
                 switch jsonBytes._loadByteUnchecked(0) {
                 case UInt8(ascii: "0"):
-                    try validateLeadingZero(in: jsonBytes.extracting(droppingFirst: 1), fullSource: fullSource)
+                    try validateLeadingZero(in: jsonBytes.extracting(droppingFirst: 1), zeroOffset: numberStartOffset, fullSource: fullSource)
                     firstDigitOffset = 0
                 case UInt8(ascii: "1") ... UInt8(ascii: "9"):
                     firstDigitOffset = 0
                 case UInt8(ascii: "-"):
                     guard jsonBytes.byteCount > 1 else {
-                        // TODO: This doesn't work any more, since the offsets don't translate.
-                        throw JSONError.unexpectedCharacter(context: "at end of number", ascii: UInt8(ascii: "-"), location: .countingLinesAndColumns(upTo: 0, in: fullSource))
+                        throw JSONError.unexpectedCharacter(context: "at end of number", ascii: UInt8(ascii: "-"), location: .countingLinesAndColumns(upTo: numberStartOffset, in: fullSource))
                     }
                     switch jsonBytes._loadByteUnchecked(1) {
                     case UInt8(ascii: "0"):
-                        try validateLeadingZero(in: jsonBytes.extracting(droppingFirst: 2), fullSource: fullSource)
+                        try validateLeadingZero(in: jsonBytes.extracting(droppingFirst: 2), zeroOffset: numberStartOffset &+ 1, fullSource: fullSource)
                     case UInt8(ascii: "1") ... UInt8(ascii: "9"):
                         // Good, we need at least one digit following the '-'
                         break
                     case let byte: // default
                         // Any other character is invalid.
-                        // TODO: This doesn't work any more, since the offsets don't translate.
-                        throw JSONError.unexpectedCharacter(context: "after '-' in number", ascii: byte, location: .countingLinesAndColumns(upTo: 1, in: fullSource))
+                        throw JSONError.unexpectedCharacter(context: "after '-' in number", ascii: byte, location: .countingLinesAndColumns(upTo: numberStartOffset &+ 1, in: fullSource))
                     }
                     firstDigitOffset = 1
                 default:
-                    preconditionFailure("Why was this function called, if there is no 0...9 or -")
+                    let byte = jsonBytes._loadByteUnchecked(0)
+                    throw JSONError.unexpectedCharacter(context: "in number", ascii: byte, location: .countingLinesAndColumns(upTo: numberStartOffset, in: fullSource))
                 }
 
                 // If the number was found to have an exponent, we have to guarantee that there are digits preceding it, which is a JSON requirement. If we don't, then our floating point parser, which is tolerant of that construction, will succeed and not produce the required error.
@@ -1417,8 +1415,7 @@ extension JSONParserDeserializer {
                         case UInt8(ascii: "e"), UInt8(ascii: "E"):
                             let previous = offset &- 1
                             guard case _asciiNumbers = jsonBytes._loadByteUnchecked(previous) else {
-                                // TODO: This doesn't work any more, since the offsets don't translate.
-                                throw JSONError.unexpectedCharacter(context: "in number", ascii: jsonBytes._loadByteUnchecked(offset), location: .countingLinesAndColumns(upTo: offset, in: fullSource))
+                                throw JSONError.unexpectedCharacter(context: "in number", ascii: jsonBytes._loadByteUnchecked(offset), location: .countingLinesAndColumns(upTo: numberStartOffset &+ offset, in: fullSource))
                             }
                             // We're done iterating.
                             break exponentLoop
@@ -1434,14 +1431,13 @@ extension JSONParserDeserializer {
                 case _asciiNumbers:
                     break // In JSON, all numbers must end with a digit.
                 case let lastByte: // default
-                    // TODO: This doesn't work any more, since the offsets don't translate.
-                    throw JSONError.unexpectedCharacter(context: "at end of number", ascii: lastByte, location: .countingLinesAndColumns(upTo: lastOffset, in: fullSource))
+                    throw JSONError.unexpectedCharacter(context: "at end of number", ascii: lastByte, location: .countingLinesAndColumns(upTo: numberStartOffset &+ lastOffset, in: fullSource))
                 }
                 return firstDigitOffset
             }
 
             @usableFromInline
-            static func validateNumber(from jsonBytes: borrowing RawSpan, fullSource: borrowing RawSpan) -> JSONError? {
+            static func validateNumber(from jsonBytes: borrowing RawSpan, fullSource: borrowing RawSpan, numberStartOffset: Int) -> JSONError? {
                 enum ControlCharacter {
                     case operand
                     case decimalPoint
@@ -1468,8 +1464,7 @@ extension JSONParserDeserializer {
                         digitsSinceControlChar += 1
                     case UInt8(ascii: "."):
                         guard digitsSinceControlChar > 0, pastControlChar == .operand else {
-                            // TODO: This doesn't work any more, since the offsets don't translate.
-                            return JSONError.unexpectedCharacter(context: "in number", ascii: byte, location: .countingLinesAndColumns(upTo: offset, in: fullSource))
+                            return JSONError.unexpectedCharacter(context: "in number", ascii: byte, location: .countingLinesAndColumns(upTo: numberStartOffset &+ offset, in: fullSource))
                         }
                         pastControlChar = .decimalPoint
                         digitsSinceControlChar = 0
@@ -1478,21 +1473,20 @@ extension JSONParserDeserializer {
                         guard digitsSinceControlChar > 0,
                               pastControlChar == .operand || pastControlChar == .decimalPoint
                         else {
-                            // TODO: This doesn't work any more, since the offsets don't translate.
-                            return JSONError.unexpectedCharacter(context: "in number", ascii: byte, location: .countingLinesAndColumns(upTo: offset, in: fullSource))
+                            return JSONError.unexpectedCharacter(context: "in number", ascii: byte, location: .countingLinesAndColumns(upTo: numberStartOffset &+ offset, in: fullSource))
                         }
                         pastControlChar = .exp
                         digitsSinceControlChar = 0
                         
                     case UInt8(ascii: "+"), UInt8(ascii: "-"):
                         guard digitsSinceControlChar == 0, pastControlChar == .exp else {
-                            return JSONError.unexpectedCharacter(context: "in number", ascii: byte, location: .countingLinesAndColumns(upTo: offset, in: fullSource))
+                            return JSONError.unexpectedCharacter(context: "in number", ascii: byte, location: .countingLinesAndColumns(upTo: numberStartOffset &+ offset, in: fullSource))
                         }
                         pastControlChar = .expOperator
                         digitsSinceControlChar = 0
                         
                     default:
-                        return JSONError.unexpectedCharacter(context: "in number", ascii: byte, location: .countingLinesAndColumns(upTo: offset, in: fullSource))
+                        return JSONError.unexpectedCharacter(context: "in number", ascii: byte, location: .countingLinesAndColumns(upTo: numberStartOffset &+ offset, in: fullSource))
                     }
                     offset &+= 1
                 }
@@ -1500,17 +1494,44 @@ extension JSONParserDeserializer {
                 return nil
             }
 
+            /// Validates that the complete number in `jsonBytes` conforms to the JSON number grammar.
+            @usableFromInline
+            static func validateJSONNumber(_ jsonBytes: borrowing RawSpan, hasExponent: Bool, numberStartOffset: Int, fullSource: borrowing RawSpan) throws(JSONError) {
+                let digitsStartOffset = try prevalidateJSONNumber(from: jsonBytes, hasExponent: hasExponent, fullSource: fullSource, numberStartOffset: numberStartOffset)
+                let digits = jsonBytes.extracting(unchecked: digitsStartOffset..<jsonBytes.byteCount)
+                if let error = validateNumber(from: digits, fullSource: fullSource, numberStartOffset: numberStartOffset &+ digitsStartOffset) {
+                    throw error
+                }
+            }
+
+            /// Consumes the number at the current read offset and validates that it conforms to the JSON number grammar.
+            ///
+            /// The caller must have checked that the next byte is `-` or a digit.
+            @discardableResult
+            @usableFromInline
+            internal mutating func skipValidatedNumber() throws(JSONError) -> (containsDecimal: Bool, containsExponent: Bool) {
+                let startOffset = readOffset
+                let scanned = try skipNumber()
+                let numberBuffer = bytes.extracting(unchecked: startOffset..<readOffset)
+                try Self.validateJSONNumber(numberBuffer, hasExponent: scanned.containsExponent, numberStartOffset: startOffset, fullSource: bytes)
+                return scanned
+            }
+
+            /// Scans a number without validating its grammar.
+            ///
+            /// Callers that consume the scanned span must validate it with `validateJSONNumber` or `skipValidatedNumber`,
+            /// or, for `parseFloatingPoint`, let the floating-point conversion reject it.
             @discardableResult
             @inlinable
-            mutating func skipNumber() -> (containsDecimal: Bool, containsExponent: Bool) {
-                guard let ascii = read() else {
-                    preconditionFailure("Why was this function called, if there is no 0...9 or -")
+            mutating func skipNumber() throws(JSONError) -> (containsDecimal: Bool, containsExponent: Bool) {
+                guard let ascii = peek() else {
+                    throw JSONError.unexpectedEndOfFile
                 }
                 switch ascii {
                 case _asciiNumbers, UInt8(ascii: "-"):
-                    break
+                    moveReaderIndex(forwardBy: 1)
                 default:
-                    preconditionFailure("Why was this function called, if there is no 0...9 or -")
+                    throw JSONError.unexpectedCharacter(context: "in number", ascii: ascii, location: sourceLocation)
                 }
                 
                 var containsDecimal = false

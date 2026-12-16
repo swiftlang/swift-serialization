@@ -772,11 +772,8 @@ extension JSONParserDeserializer {
                 throw .deserialization(state.deserializationError(expectedTypeDescription: "number"))
             }
             let start = state.reader.readOffset
-            let (_, _) = state.reader.skipNumber()
+            let (_, _) = try state.reader.skipValidatedNumber() ^^ .jsonError
             let end = state.reader.readOffset
-            guard end > start else {
-                throw .deserialization(state.deserializationError(expectedTypeDescription: "number"))
-            }
             let span = state.reader.bytes.extracting(unchecked: start..<end)
             let utf8Span = UTF8Span(unchecked: .init(_bytes: span), isKnownASCII: true)
             return .init(extendedPrecisionRepresentation: String(copying: utf8Span))
