@@ -114,6 +114,16 @@ struct JSONNumberValidationTests {
         }
     }
 
+    @Test(arguments: ["-.5", "-e5", "-E5", "-."])
+    func negativeNonNumberStartsFailAsIntegers(json: String) {
+        expectIntegerDeserializationFails(Int.self, json)
+        expectIntegerDeserializationFails(UInt8.self, json)
+        expectIntegerDeserializationFails(Int128.self, json)
+        expectIntegerDeserializationFails(UInt128.self, json)
+        expectDeserializationFails(Float.self, json)
+        expectDeserializationFails(Double.self, json)
+    }
+
     // MARK: - Leading plus (issue #40)
 
     /// RFC 8259 does not allow a leading `+` on a number.
@@ -139,6 +149,15 @@ struct JSONNumberValidationTests {
     ])
     func malformedNumbersFailForPrimitivesAndSkipping(json: String) {
         expectPrimitiveDeserializationFails(json)
+    }
+
+    @Test(arguments: ["1.2.3", "1e2e3", "1e+", "0x1"])
+    func malformedNumbersFailForFloatingPoint(json: String) {
+        expectDeserializationFails(Float.self, json)
+        expectDeserializationFails(Double.self, json)
+        expectDeserializationFails([Float].self, "[\(json)]")
+        expectDeserializationFails([Double].self, "[\(json)]")
+        expectDeserializationFails([String: Double].self, "{\"value\":\(json)}")
     }
 
     @Test func issue38ReproducerArrayIsRejected() {
@@ -175,6 +194,24 @@ struct JSONNumberValidationTests {
         #expect(byteOffset("[01]") == 1)
         #expect(byteOffset("[1e.2]") == 3)
         #expect(byteOffset("[1-0]") == 2)
+    }
+
+    @Test func floatingPointValidationErrorLocationsAreAbsolute() throws {
+        func byteOffset(_ json: String) -> Int? {
+            let bytes = Array(json.utf8)
+            let error = #expect(throws: DeserializationError.self) {
+                _ = try JSONDeserializer().deserialize([Double].self, from: bytes.span.bytes)
+            }
+            return error?.sourceLocation?.byteOffset
+        }
+        // Errors reported through the floating-point path (prevalidateJSONNumber/validateNumber) are absolute too.
+        #expect(byteOffset("[1.2.3]") == 4)
+        #expect(byteOffset("[0e+]") == 3)
+        #expect(byteOffset("[1e2e3]") == 4)
+        #expect(byteOffset("[1-0]") == 2)
+        #expect(byteOffset("[--1]") == 2)
+        #expect(byteOffset("[01]") == 1)
+        #expect(byteOffset("[1e]") == 2)
     }
 
     // MARK: - Valid numbers keep working
