@@ -38,6 +38,8 @@ private struct JSONPrimitiveParseFrame {
 /// A container the iterative skip scanner is inside.
 private struct SkipContainer {
     let isObject: Bool
+    /// How many components `path` had when this container was entered, so they can be removed when it ends.
+    let basePathCount: Int
     /// For an array, the index of the element being skipped, or -1 before the first element.
     var elementIndex: Int
 }
@@ -307,102 +309,135 @@ extension JSONParserDeserializer {
         ///
         /// This accepts and rejects the same input as the container-based skip it replaces: object keys are parsed in
         /// full, while strings, numbers, booleans and `null` are scanned without constructing values, and the parser's
-        /// depth accounting is updated for every container. Only the open containers' kinds are kept, in a temporary
-        /// buffer whose size is bounded by the nesting limit.
+        /// depth accounting is updated for every container. Only the open containers' kinds and path bookkeeping are
+        /// kept, in a temporary buffer whose size is bounded by the nesting limit. Errors carry the structure path of
+        /// the value being skipped, including the keys and element indices of the containers it is inside.
         private mutating func skipValueWithoutRecursion() throws(_JSONDeserializationError) {
-            try withUnsafeTemporaryAllocation(of: SkipContainer.self, capacity: JSONParserDeserializer.maximumRecursionDepth) { containers throws(_JSONDeserializationError) in
-                enum Step {
-                    case value
-                    case arrayElementOrEnd
-                    case objectMemberOrEnd
-                    case afterValue
-                }
+            var path = self.structurePath.components
+            do throws(_JSONDeserializationError) {
+                try withTemporaryAllocation(of: SkipContainer.self, capacity: JSONParserDeserializer.maximumRecursionDepth) { containers throws(_JSONDeserializationError) in
+                    enum Step {
+                        case value
+                        case arrayElementOrEnd
+                        case objectMemberOrEnd
+                        case afterValue
+                    }
 
-                // `depth` bounds how many entries can be in use.
-                var containerCount = 0
-                var step = Step.value
+                    // `depth` bounds how many entries can be in use.
+                    var containerCount = 0
+                    var step = Step.value
 
-                while true {
-                    switch step {
-                    case .value:
-                        let byte = try reader.consumeWhitespaceAndPeek() ^^ .jsonError
-                        switch byte {
-                        case ._quote:
-                            try skipString() ^^ .jsonError
-                            step = .afterValue
-                        case ._openbrace:
-                            guard depth < JSONParserDeserializer.maximumRecursionDepth, containerCount < containers.count else {
-                                throw .json(JSONError.tooManyNestedArraysOrDictionaries())
+                    while true {
+                        switch step {
+                        case .value:
+                            let byte = try reader.consumeWhitespaceAndPeek() ^^ .jsonError
+                            switch byte {
+                            case ._quote:
+                                try skipString() ^^ .jsonError
+                                step = .afterValue
+                            case ._openbrace:
+                                guard depth < JSONParserDeserializer.maximumRecursionDepth, containers.count < containers.capacity else {
+                                    throw .json(JSONError.tooManyNestedArraysOrDictionaries())
+                                }
+                                depth += 1
+                                containers.append(.init(isObject: true, basePathCount: path.count, elementIndex: -1))
+                                containerCount += 1
+                                reader.moveReaderIndex(forwardBy: 1) // consume open brace
+                                step = .objectMemberOrEnd
+                            case ._openbracket:
+                                guard depth < JSONParserDeserializer.maximumRecursionDepth, containers.count < containers.capacity else {
+                                    throw .json(JSONError.tooManyNestedArraysOrDictionaries())
+                                }
+                                depth += 1
+                                containers.append(.init(isObject: false, basePathCount: path.count, elementIndex: -1))
+                                containerCount += 1
+                                reader.moveReaderIndex(forwardBy: 1) // consume open bracket
+                                step = .arrayElementOrEnd
+                            case UInt8(ascii: "f"), UInt8(ascii: "t"):
+                                _ = try reader.readBool() ^^ .jsonError
+                                step = .afterValue
+                            case UInt8(ascii: "n"):
+                                try reader.readNull() ^^ .jsonError
+                                step = .afterValue
+                            case UInt8(ascii: "-"), _asciiNumbers:
+                                reader.skipNumber()
+                                step = .afterValue
+                            case ._space, ._return, ._newline, ._tab:
+                                assertionFailure("Expected that all white space is consumed")
+                            default:
+                                throw .json(JSONError.unexpectedCharacter(ascii: byte, location: reader.sourceLocation))
                             }
-                            depth += 1
-                            containers[containerCount] = .init(isObject: true, elementIndex: -1)
-                            containerCount += 1
-                            reader.moveReaderIndex(forwardBy: 1) // consume open brace
-                            step = .objectMemberOrEnd
-                        case ._openbracket:
-                            guard depth < JSONParserDeserializer.maximumRecursionDepth, containerCount < containers.count else {
-                                throw .json(JSONError.tooManyNestedArraysOrDictionaries())
+                        case .arrayElementOrEnd:
+                            let byte = try reader.consumeWhitespaceAndPeek() ^^ .jsonError
+                            if byte == ._closebracket {
+                                reader.moveReaderIndex(forwardBy: 1) // consume close bracket
+                                depth -= 1
+                                let container = containers.removeLast()
+                                containerCount -= 1
+                                if path.count > container.basePathCount {
+                                    path.removeLast(path.count - container.basePathCount)
+                                }
+                                step = .afterValue
+                            } else {
+                                let containerIndex = containerCount - 1
+                                containers[containerIndex].elementIndex += 1
+                                let index = containers[containerIndex].elementIndex
+                                // The element's index is part of the structure path while its value is being skipped,
+                                // and is needed to report an error in the value, separator or closing bracket that follows it.
+                                if path.count == containers[containerIndex].basePathCount {
+                                    path.append(.index(index))
+                                } else {
+                                    path[path.count - 1] = .index(index)
+                                }
+                                step = .value
                             }
-                            depth += 1
-                            containers[containerCount] = .init(isObject: false, elementIndex: -1)
-                            containerCount += 1
-                            reader.moveReaderIndex(forwardBy: 1) // consume open bracket
-                            step = .arrayElementOrEnd
-                        case UInt8(ascii: "f"), UInt8(ascii: "t"):
-                            _ = try reader.readBool() ^^ .jsonError
-                            step = .afterValue
-                        case UInt8(ascii: "n"):
-                            try reader.readNull() ^^ .jsonError
-                            step = .afterValue
-                        case UInt8(ascii: "-"), _asciiNumbers:
-                            reader.skipNumber()
-                            step = .afterValue
-                        case ._space, ._return, ._newline, ._tab:
-                            assertionFailure("Expected that all white space is consumed")
-                        default:
-                            throw .json(JSONError.unexpectedCharacter(ascii: byte, location: reader.sourceLocation))
-                        }
-                    case .arrayElementOrEnd:
-                        let byte = try reader.consumeWhitespaceAndPeek() ^^ .jsonError
-                        if byte == ._closebracket {
-                            reader.moveReaderIndex(forwardBy: 1) // consume close bracket
-                            depth -= 1
-                            containerCount -= 1
-                            step = .afterValue
-                        } else {
-                            containers[containerCount - 1].elementIndex += 1
-                            step = .value
-                        }
-                    case .objectMemberOrEnd:
-                        let byte = try reader.consumeWhitespaceAndPeek() ^^ .jsonError
-                        if byte == ._closebrace {
-                            reader.moveReaderIndex(forwardBy: 1) // consume close brace
-                            depth -= 1
-                            containerCount -= 1
-                            step = .afterValue
-                        } else {
-                            guard byte == ._quote else {
-                                throw .json(JSONError.unexpectedCharacter(context: "at beginning of object key", ascii: byte, location: reader.sourceLocation))
+                        case .objectMemberOrEnd:
+                            let byte = try reader.consumeWhitespaceAndPeek() ^^ .jsonError
+                            if byte == ._closebrace {
+                                reader.moveReaderIndex(forwardBy: 1) // consume close brace
+                                depth -= 1
+                                let container = containers.removeLast()
+                                containerCount -= 1
+                                if path.count > container.basePathCount {
+                                    path.removeLast(path.count - container.basePathCount)
+                                }
+                                step = .afterValue
+                            } else {
+                                guard byte == ._quote else {
+                                    throw .json(JSONError.unexpectedCharacter(context: "at beginning of object key", ascii: byte, location: reader.sourceLocation))
+                                }
+                                reader.moveReaderIndex(forwardBy: 1) // consume open quote
+                                var key = ""
+                                _ = try reader.parseStringContentAndTrailingQuote(&key) ^^ .jsonError
+                                let colon = try reader.consumeWhitespaceAndPeek() ^^ .jsonError
+                                try reader.expectObjectKeyValueColon(colon) ^^ .jsonError
+                                reader.moveReaderIndex(forwardBy: 1) // consume colon
+                                let containerIndex = containerCount - 1
+                                // The member's key is part of the structure path while its value is being skipped,
+                                // and is needed to report an error in the value, separator or next key that follows it.
+                                if path.count == containers[containerIndex].basePathCount {
+                                    path.append(.stringKey(key))
+                                } else {
+                                    path[path.count - 1] = .stringKey(key)
+                                }
+                                step = .value
                             }
-                            reader.moveReaderIndex(forwardBy: 1) // consume open quote
-                            _ = try reader.parsedStringContentAndTrailingQuote()
-                            let colon = try reader.consumeWhitespaceAndPeek() ^^ .jsonError
-                            try reader.expectObjectKeyValueColon(colon) ^^ .jsonError
-                            reader.moveReaderIndex(forwardBy: 1) // consume colon
-                            step = .value
-                        }
-                    case .afterValue:
-                        if containerCount == 0 {
-                            return
-                        }
-                        if !containers[containerCount - 1].isObject {
-                            do throws(_JSONDeserializationError) {
+                        case .afterValue:
+                            if containerCount == 0 {
+                                return
+                            }
+                            let containerIndex = containerCount - 1
+                            if !containers[containerIndex].isObject {
                                 let byte = try reader.consumeWhitespaceAndPeek() ^^ .jsonError
                                 switch byte {
                                 case ._closebracket:
                                     reader.moveReaderIndex(forwardBy: 1) // consume close bracket
                                     depth -= 1
+                                    let container = containers.removeLast()
                                     containerCount -= 1
+                                    if path.count > container.basePathCount {
+                                        path.removeLast(path.count - container.basePathCount)
+                                    }
                                     step = .afterValue
                                 case ._comma:
                                     reader.moveReaderIndex(forwardBy: 1) // consume comma
@@ -411,31 +446,35 @@ extension JSONParserDeserializer {
                                 default:
                                     throw .json(JSONError.unexpectedCharacter(context: "in array", ascii: byte, location: reader.sourceLocation))
                                 }
-                            } catch {
-                                // The array deserializer this replaced reported an error after an element at that
-                                // element's path. The index is part of the path until the array ends.
-                                if case .json(let error) = error, containers[containerCount - 1].elementIndex >= 0 {
-                                    throw .deserialization(error.at(self.structurePath.appending(index: containers[containerCount - 1].elementIndex)))
+                            } else {
+                                let byte = try reader.consumeWhitespaceAndPeek() ^^ .jsonError
+                                switch byte {
+                                case ._closebrace:
+                                    reader.moveReaderIndex(forwardBy: 1) // consume close brace
+                                    depth -= 1
+                                    let container = containers.removeLast()
+                                    containerCount -= 1
+                                    if path.count > container.basePathCount {
+                                        path.removeLast(path.count - container.basePathCount)
+                                    }
+                                    step = .afterValue
+                                case ._comma:
+                                    reader.moveReaderIndex(forwardBy: 1) // consume comma
+                                    _ = try reader.consumeWhitespaceAndPeek() ^^ .jsonError
+                                    step = .objectMemberOrEnd
+                                default:
+                                    throw .json(JSONError.unexpectedCharacter(context: "in object", ascii: byte, location: reader.sourceLocation))
                                 }
-                                throw error
-                            }
-                        } else {
-                            let byte = try reader.consumeWhitespaceAndPeek() ^^ .jsonError
-                            switch byte {
-                            case ._closebrace:
-                                reader.moveReaderIndex(forwardBy: 1) // consume close brace
-                                depth -= 1
-                                containerCount -= 1
-                                step = .afterValue
-                            case ._comma:
-                                reader.moveReaderIndex(forwardBy: 1) // consume comma
-                                _ = try reader.consumeWhitespaceAndPeek() ^^ .jsonError
-                                step = .objectMemberOrEnd
-                            default:
-                                throw .json(JSONError.unexpectedCharacter(context: "in object", ascii: byte, location: reader.sourceLocation))
                             }
                         }
                     }
+                }
+            } catch {
+                switch error {
+                case .json(let error):
+                    throw .deserialization(error.at(.init(path)))
+                case .deserialization(let error):
+                    throw .deserialization(error)
                 }
             }
         }

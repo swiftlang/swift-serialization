@@ -80,6 +80,24 @@ struct DeepJSONRecursionTests {
         return depth
     }
 
+    /// The structure path reported when `DeepJSONRecursionItem` skips a malformed unknown field.
+    private static func skipErrorPath(_ json: String) -> [StructurePathKeyRepresentationTests.PathComponent]? {
+        let bytes = Array(json.utf8)
+        let error = #expect(throws: DeserializationError.self) {
+            _ = try JSONDeserializer().deserialize(DeepJSONRecursionItem.self, from: bytes.span.bytes)
+        }
+        return error?.structurePath.map(StructurePathKeyRepresentationTests.pathComponents(of:))
+    }
+
+    /// The structure path reported when the same value is read into a `JSONPrimitive` instead of skipped.
+    private static func primitiveErrorPath(_ json: String) -> [StructurePathKeyRepresentationTests.PathComponent]? {
+        let bytes = Array(json.utf8)
+        let error = #expect(throws: DeserializationError.self) {
+            _ = try JSONDeserializer().deserialize(JSONPrimitive.self, from: bytes.span.bytes)
+        }
+        return error?.structurePath.map(StructurePathKeyRepresentationTests.pathComponents(of:))
+    }
+
     // MARK: - Issue reproducers
 
     /// The issue's reproducer: `Item` has no `other` field, so its 450 levels of arrays are skipped.
@@ -224,6 +242,53 @@ struct DeepJSONRecursionTests {
         }
         let path = error?.structurePath.map(StructurePathKeyRepresentationTests.pathComponents(of:))
         #expect(path == [.string("other"), .index(0)])
+    }
+
+    // MARK: - Structure paths of skipped values
+
+    /// The reviewer's example: an error inside a skipped value carries the full path through the nested arrays and
+    /// the object member, matching the path reported when the same value is read into a `JSONPrimitive`.
+    @Test func skippedValueReportsNestedStructurePath() {
+        let json = #"{"ignored": [[[[[{"foo": !!! }]]]]], "value": 1}"#
+        #expect(Self.skipErrorPath(json) == [
+            .string("ignored"), .index(0), .index(0), .index(0), .index(0), .index(0), .string("foo"),
+        ])
+        #expect(Self.skipErrorPath(json) == Self.primitiveErrorPath(json))
+    }
+
+    @Test func skippedValueReportsNestedObjectPath() {
+        let json = #"{"ignored": {"a": {"b": {"c": !!!}}}, "value": 1}"#
+        #expect(Self.skipErrorPath(json) == [.string("ignored"), .string("a"), .string("b"), .string("c")])
+        #expect(Self.skipErrorPath(json) == Self.primitiveErrorPath(json))
+    }
+
+    @Test func skippedValueReportsNestedArrayPath() {
+        let json = #"{"ignored": [1, [2, !!!]], "value": 1}"#
+        #expect(Self.skipErrorPath(json) == [.string("ignored"), .index(1), .index(1)])
+        #expect(Self.skipErrorPath(json) == Self.primitiveErrorPath(json))
+    }
+
+    @Test func skippedValueReportsMixedContainerPath() {
+        let json = #"{"ignored": [{"a": [{"b": 1 2}]}], "value": 1}"#
+        #expect(Self.skipErrorPath(json) == [.string("ignored"), .index(0), .string("a"), .index(0), .string("b")])
+        #expect(Self.skipErrorPath(json) == Self.primitiveErrorPath(json))
+    }
+
+    @Test func skippedValueReportsPathAtMalformedObjectKey() {
+        // The key of the member that was just parsed is still part of the path when the next key is malformed.
+        let afterMember = #"{"ignored": {"a": 1, !!!}, "value": 1}"#
+        #expect(Self.skipErrorPath(afterMember) == [.string("ignored"), .string("a")])
+        #expect(Self.skipErrorPath(afterMember) == Self.primitiveErrorPath(afterMember))
+
+        let firstMember = #"{"ignored": {!!!}, "value": 1}"#
+        #expect(Self.skipErrorPath(firstMember) == [.string("ignored")])
+        #expect(Self.skipErrorPath(firstMember) == Self.primitiveErrorPath(firstMember))
+    }
+
+    @Test func skippedValueReportsUnescapedObjectKey() {
+        let json = #"{"ignored": {"f\u006fo": !!!}, "value": 1}"#
+        #expect(Self.skipErrorPath(json) == [.string("ignored"), .string("foo")])
+        #expect(Self.skipErrorPath(json) == Self.primitiveErrorPath(json))
     }
 
     @Test func skippedValueTrailingCommasStillAccepted() throws {
