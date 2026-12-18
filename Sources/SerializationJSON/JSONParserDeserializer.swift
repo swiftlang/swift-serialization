@@ -865,7 +865,7 @@ extension JSONParserDeserializer {
     }
     
     public consuming func deserializeJSONPrimitive() throws(DeserializationError) -> JSONPrimitive {
-        return try deserializeAny(JSONElementVisitor())
+        try state.deserializeJSONPrimitive()
     }
     
 #if !hasFeature(Embedded)
@@ -894,54 +894,6 @@ extension JSONParserDeserializer {
         }
     }
 #endif
-}
-
-extension JSONParserDeserializer {
-    private struct JSONElementVisitor: JSONDeserializationVisitor {
-        typealias DeserializedValue = JSONPrimitive
-
-        func visit(deserializer: inout some JSONArrayDeserializer & ~Copyable & ~Escapable) throws(DeserializationError) -> JSONPrimitive {
-            var array = [JSONPrimitive]()
-            while let elementDeserializer = try deserializer.nextElement() {
-                array.append(try elementDeserializer.deserializeJSONPrimitive())
-            }
-            return .array(array)
-        }
-        
-        func visit(deserializer: inout some JSONDictionaryDeserializer & ~Copyable & ~Escapable) throws(DeserializationError) -> JSONPrimitive {
-            var elements = [(key: String, value: JSONPrimitive)]()
-            while let key = try deserializer.nextKey() {
-                elements.append((key: key, value: try deserializer.nextValue().deserializeJSONPrimitive()))
-            }
-            return .dictionary(elements)
-        }
-        
-        var prefersArbitraryPrecisionNumbers: Bool { true }
-        
-        func visitArbitraryPrecisionNumber(_ span: UTF8Span) throws(DeserializationError) -> JSONPrimitive {
-            .number(.init(extendedPrecisionRepresentation: String(copying: span)))
-        }
-        
-        func visitArbitraryPrecisionNumber(_ string: String) throws(DeserializationError) -> JSONPrimitive {
-            .number(.init(extendedPrecisionRepresentation: string))
-        }
-        
-        func visitNone() throws(DeserializationError) -> JSONPrimitive {
-            .null
-        }
-        
-        func visit(_ bool: Bool) throws(DeserializationError) -> JSONPrimitive {
-            .bool(bool)
-        }
-        
-        func visitUTF8Bytes(_ buffer: UTF8Span) throws(DeserializationError) -> DeserializedValue {
-            return .string(String(copying: buffer))
-        }
-        
-        func visitString(_ string: String) throws(DeserializationError) -> DeserializedValue {
-            .string(string)
-        }
-    }
 }
 
 // StructurePathNode
