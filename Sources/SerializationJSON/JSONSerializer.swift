@@ -150,8 +150,14 @@ public struct JSONSerializer {
     }
 }
 
-public struct JSONDirectSerializer: JSONSerializerProtocol, ~Copyable, ~Escapable {
-    enum StructurePathNode {
+@frozen public struct JSONDirectSerializer: JSONSerializerProtocol, ~Copyable, ~Escapable {
+    // Cold error path, kept out of line so the hot functions have no opaque-layout locals (such as `StructurePath`).
+    @inline(never)
+    func _liftError(_ error: JSONError, _ description: @autoclosure () -> String) -> SerializationError {
+        error.at(self.structurePath, serializationValueDescription: description())
+    }
+
+    @usableFromInline enum StructurePathNode {
         case root
         case array(Int, parent: UnsafeMutablePointer<StructurePathNode>)
         // The key is recorded as the range of its (JSON-escaped) contents in the serializer's output, not as a pointer
@@ -364,7 +370,7 @@ public struct JSONDirectSerializer: JSONSerializerProtocol, ~Copyable, ~Escapabl
         do {
             try state.writer.prepareForArray(depth: state.depth)
         } catch {
-            throw error.at(self.structurePath, serializationValueDescription: "bytes")
+            throw self._liftError(error, "bytes")
         }
         state.depth &+= 1
         return BytesSerializer(wrappingSerializer: self)
@@ -379,7 +385,7 @@ public struct JSONDirectSerializer: JSONSerializerProtocol, ~Copyable, ~Escapabl
         do {
             try state.writer.prepareForObject(depth: state.depth)
         } catch {
-            throw error.at(self.structurePath, serializationValueDescription: "dictionary")
+            throw self._liftError(error, "dictionary")
         }
         state.depth += 1
         return DictionarySerializer(wrappingSerializer: self, closesEnumCase: false)
@@ -390,7 +396,7 @@ public struct JSONDirectSerializer: JSONSerializerProtocol, ~Copyable, ~Escapabl
         do {
             try state.writer.prepareForArray(depth: state.depth)
         } catch {
-            throw error.at(self.structurePath, serializationValueDescription: "array")
+            throw self._liftError(error, "array")
         }
         state.depth += 1
         return ArraySerializer(wrappingSerializer: self)
@@ -401,7 +407,7 @@ public struct JSONDirectSerializer: JSONSerializerProtocol, ~Copyable, ~Escapabl
         do {
             try state.writer.prepareForObject(depth: state.depth)
         } catch {
-            throw error.at(self.structurePath, serializationValueDescription: "enum case named \(String(copying: name))")
+            throw self._liftError(error, "enum case named \(String(copying: name))")
         }
         state.depth += 1
         state.writer.prepareForObjectKey(first: true)
@@ -411,7 +417,7 @@ public struct JSONDirectSerializer: JSONSerializerProtocol, ~Copyable, ~Escapabl
             try state.writer.prepareForObject(depth: state.depth)
         } catch {
             state.depth -= 1
-            throw error.at(self.structurePath, serializationValueDescription: "associated values for enum case named \(String(copying: name))")
+            throw self._liftError(error, "associated values for enum case named \(String(copying: name))")
         }
         state.writer.finishObject(empty: true)
         state.depth -= 1
@@ -423,7 +429,7 @@ public struct JSONDirectSerializer: JSONSerializerProtocol, ~Copyable, ~Escapabl
         do {
             try state.writer.prepareForObject(depth: state.depth)
         } catch {
-            throw error.at(self.structurePath, serializationValueDescription: "enum case named \(String(copying: name))")
+            throw self._liftError(error, "enum case named \(String(copying: name))")
         }
         state.depth += 1
         state.writer.prepareForObjectKey(first: true)
@@ -434,7 +440,7 @@ public struct JSONDirectSerializer: JSONSerializerProtocol, ~Copyable, ~Escapabl
             try state.writer.prepareForObject(depth: state.depth)
         } catch {
             state.depth -= 1
-            throw error.at(self.structurePath, serializationValueDescription: "associated values for enum case named \(String(copying: name))")
+            throw self._liftError(error, "associated values for enum case named \(String(copying: name))")
         }
         state.depth += 1
     }
@@ -477,7 +483,7 @@ public struct JSONDirectSerializer: JSONSerializerProtocol, ~Copyable, ~Escapabl
 }
 
 extension JSONDirectSerializer {
-    struct State: ~Copyable {
+    @usableFromInline struct State: ~Copyable {
         let options: Options
         var writer: JSONWriter
         var depth: Int
@@ -509,9 +515,67 @@ extension JSONDirectSerializer {
 }
 
 extension JSONDirectSerializer {
-    public struct DictionarySerializer: JSONDictionarySerializer, ~Copyable, ~Escapable {
+    // Frozen only so its conformances are fragile (clients can devirtualize and specialize through them). Its one
+    // stored property is the non-frozen core, so this commits to nothing about its state.
+    @frozen public struct DictionarySerializer: JSONDictionarySerializer, ~Copyable, ~Escapable {
+        @usableFromInline var _core: _DictionarySerializerCore
+
         public typealias KeySerializer = DictionaryKeySerializer
+
         public typealias ValueSerializer = JSONDirectSerializer
+
+        @_lifetime(copy wrappingSerializer)
+        init(wrappingSerializer: consuming JSONDirectSerializer, closesEnumCase: Bool) {
+            _core = _DictionarySerializerCore(wrappingSerializer: wrappingSerializer, closesEnumCase: closesEnumCase)
+        }
+
+        @_lifetime(&self)
+        public mutating func keySerializer() throws(SerializationError) -> DictionaryKeySerializer {
+            try _core.keySerializer()
+        }
+
+        @_lifetime(&self)
+        public mutating func valueSerializer() throws(SerializationError) -> JSONDirectSerializer {
+            try _core.valueSerializer()
+        }
+
+        @_lifetime(&self, copy key)
+        public mutating func valueSerializer(forKey key: UTF8Span, checkForEscapes: Bool) throws(SerializationError) -> JSONDirectSerializer {
+            try _core.valueSerializer(forKey: key, checkForEscapes: checkForEscapes)
+        }
+
+        @inline(__always)
+        @_alwaysEmitIntoClient
+        @_lifetime(&self, copy key)
+        public mutating func valueSerializer(forKey key: UTF8Span) throws(SerializationError) -> JSONDirectSerializer {
+            try _core.valueSerializer(forKey: key)
+        }
+
+        public consuming func finish() throws(SerializationError) {
+            try _core.finish()
+        }
+
+        @inline(__always)
+        @_alwaysEmitIntoClient
+        @_lifetime(self: copy self)
+        public mutating func serialize(key: UTF8Span, valueSerializer: (consuming JSONDirectSerializer) throws(SerializationError) -> Void) throws(SerializationError) {
+            try _core.serialize(key: key, valueSerializer: valueSerializer)
+        }
+
+        @inline(__always)
+        @_alwaysEmitIntoClient
+        @_lifetime(self: copy self)
+        public mutating func serialize(key: UTF8Span, checkForEscapes: Bool, valueSerializer: (consuming JSONDirectSerializer) throws(SerializationError) -> Void) throws(SerializationError) {
+            try _core.serialize(key: key, checkForEscapes: checkForEscapes, valueSerializer: valueSerializer)
+        }
+
+        public var structurePath: StructurePath {
+            _core.structurePath
+        }
+    }
+
+    // The non-frozen core of `JSONDirectSerializer.DictionarySerializer`. Its contents can change freely between versions.
+    @usableFromInline struct _DictionarySerializerCore: ~Copyable, ~Escapable {
         
         var innerSerializer: JSONDirectSerializer
         var serializedFirstKey: Bool = false
@@ -567,24 +631,28 @@ extension JSONDirectSerializer {
             pendingSlot = innerSerializer.state.writer.data.count
         }
         
+        @inline(__always)
         @_lifetime(&self)
-        public mutating func keySerializer() throws(SerializationError) -> DictionaryKeySerializer {
+        mutating func keySerializer() throws(SerializationError) -> DictionaryKeySerializer {
             settle()
             innerSerializer.state.writer.prepareForObjectKey(first: !serializedFirstKey)
             serializedFirstKey = true
             return DictionaryKeySerializer(innerSerializer: childSerializer())
         }
         
+        @inline(__always)
         @_lifetime(&self)
-        public mutating func valueSerializer() throws(SerializationError) -> JSONDirectSerializer {
+        mutating func valueSerializer() throws(SerializationError) -> JSONDirectSerializer {
             settle()
             innerSerializer.state.writer.prepareForObjectValue()
             pendingSlot = innerSerializer.state.writer.data.count
             return childSerializer()
         }
         
+        @usableFromInline
+        @inline(__always)
         @_lifetime(&self, copy key)
-        public mutating func valueSerializer(forKey key: UTF8Span, checkForEscapes: Bool) throws(SerializationError) -> JSONDirectSerializer {
+        mutating func valueSerializer(forKey key: UTF8Span, checkForEscapes: Bool) throws(SerializationError) -> JSONDirectSerializer {
             writeKey(key, checkForEscapes: checkForEscapes)
             return childSerializer()
         }
@@ -592,11 +660,12 @@ extension JSONDirectSerializer {
         @inline(__always)
         @_alwaysEmitIntoClient
         @_lifetime(&self, copy key)
-        public mutating func valueSerializer(forKey key: UTF8Span) throws(SerializationError) -> JSONDirectSerializer {
+        mutating func valueSerializer(forKey key: UTF8Span) throws(SerializationError) -> JSONDirectSerializer {
             try self.valueSerializer(forKey: key, checkForEscapes: true)
         }
         
-        public consuming func finish() throws(SerializationError) {
+        @inline(__always)
+        consuming func finish() throws(SerializationError) {
             if pendingSlot >= 0 {
                 innerSerializer.state.fillEmptySlot(since: pendingSlot)
             }
@@ -612,23 +681,24 @@ extension JSONDirectSerializer {
         @inline(__always)
         @_alwaysEmitIntoClient
         @_lifetime(self: copy self)
-        public mutating func serialize(key: UTF8Span, valueSerializer: (consuming JSONDirectSerializer) throws(SerializationError) -> Void) throws(SerializationError) {
+        mutating func serialize(key: UTF8Span, valueSerializer: (consuming JSONDirectSerializer) throws(SerializationError) -> Void) throws(SerializationError) {
             try valueSerializer(try self.valueSerializer(forKey: key, checkForEscapes: true))
         }
         
         @inline(__always)
         @_alwaysEmitIntoClient
         @_lifetime(self: copy self)
-        public mutating func serialize(key: UTF8Span, checkForEscapes: Bool, valueSerializer: (consuming JSONDirectSerializer) throws(SerializationError) -> Void) throws(SerializationError) {
+        mutating func serialize(key: UTF8Span, checkForEscapes: Bool, valueSerializer: (consuming JSONDirectSerializer) throws(SerializationError) -> Void) throws(SerializationError) {
             try valueSerializer(try self.valueSerializer(forKey: key, checkForEscapes: checkForEscapes))
         }
         
-        public var structurePath: StructurePath {
+        @inline(__always)
+        var structurePath: StructurePath {
             innerSerializer.state.structurePath(for: pathNode)
         }
     }
    
-    public struct DictionaryKeySerializer: CommonSerializer, ~Copyable, ~Escapable {
+    @frozen public struct DictionaryKeySerializer: CommonSerializer, ~Copyable, ~Escapable {
         var innerSerializer: JSONDirectSerializer
         
         // TODO: Would prefer Never
@@ -682,7 +752,32 @@ extension JSONDirectSerializer {
 }
 
 extension JSONDirectSerializer {
-    public struct ArraySerializer: JSONArraySerializer, ~Copyable, ~Escapable {
+    // Frozen only so its conformances are fragile (clients can devirtualize and specialize through them). Its one
+    // stored property is the non-frozen core, so this commits to nothing about its state.
+    @frozen public struct ArraySerializer: JSONArraySerializer, ~Copyable, ~Escapable {
+        var _core: _ArraySerializerCore
+
+        @_lifetime(copy wrappingSerializer)
+        init(wrappingSerializer: consuming JSONDirectSerializer) {
+            _core = _ArraySerializerCore(wrappingSerializer: wrappingSerializer)
+        }
+
+        @_lifetime(&self)
+        public mutating func elementSerializer() throws(SerializationError) -> JSONDirectSerializer {
+            try _core.elementSerializer()
+        }
+
+        public consuming func finish() throws(SerializationError) {
+            try _core.finish()
+        }
+
+        public var structurePath: StructurePath {
+            _core.structurePath
+        }
+    }
+
+    // The non-frozen core of `JSONDirectSerializer.ArraySerializer`. Its contents can change freely between versions.
+    @usableFromInline struct _ArraySerializerCore: ~Copyable, ~Escapable {
         var innerSerializer: JSONDirectSerializer
         var serializedFirstValue: Bool = false
         var pathNode: StructurePathNode
@@ -702,8 +797,9 @@ extension JSONDirectSerializer {
             self.innerSerializer = wrappingSerializer
         }
         
+        @inline(__always)
         @_lifetime(&self)
-        public mutating func elementSerializer() throws(SerializationError) -> JSONDirectSerializer {
+        mutating func elementSerializer() throws(SerializationError) -> JSONDirectSerializer {
             innerSerializer.state.depth = depth
             if pendingSlot >= 0 {
                 innerSerializer.state.fillEmptySlot(since: pendingSlot)
@@ -715,7 +811,8 @@ extension JSONDirectSerializer {
             return JSONDirectSerializer(stateRef: MutableRef(&innerSerializer.stateRef.value), node: MutableRef(&pathNode))
         }
         
-        public consuming func finish() throws(SerializationError) {
+        @inline(__always)
+        consuming func finish() throws(SerializationError) {
             if pendingSlot >= 0 {
                 innerSerializer.state.fillEmptySlot(since: pendingSlot)
             }
@@ -723,7 +820,8 @@ extension JSONDirectSerializer {
             innerSerializer.state.depth = depth &- 1
         }
 
-        public var structurePath: StructurePath {
+        @inline(__always)
+        var structurePath: StructurePath {
             innerSerializer.state.structurePath(for: pathNode)
         }
     }
@@ -731,7 +829,31 @@ extension JSONDirectSerializer {
 
 extension JSONDirectSerializer {
     /// Writes bytes as an array of integers.
-    public struct BytesSerializer: CommonBytesSerializer, ~Copyable, ~Escapable {
+    // Frozen only so its conformances are fragile (clients can devirtualize and specialize through them). Its one
+    // stored property is the non-frozen core, so this commits to nothing about its state.
+    @frozen public struct BytesSerializer: CommonBytesSerializer, ~Copyable, ~Escapable {
+        var _core: _BytesSerializerCore
+
+        @_lifetime(copy wrappingSerializer)
+        init(wrappingSerializer: consuming JSONDirectSerializer) {
+            _core = _BytesSerializerCore(wrappingSerializer: wrappingSerializer)
+        }
+
+        public mutating func serialize(_ byte: UInt8) throws(SerializationError) {
+            try _core.serialize(byte)
+        }
+
+        public mutating func serialize(_ bytes: RawSpan) throws(SerializationError) {
+            try _core.serialize(bytes)
+        }
+
+        public consuming func finish() throws(SerializationError) {
+            try _core.finish()
+        }
+    }
+
+    // The non-frozen core of `JSONDirectSerializer.BytesSerializer`. Its contents can change freely between versions.
+    @usableFromInline struct _BytesSerializerCore: ~Copyable, ~Escapable {
         var innerSerializer: JSONDirectSerializer
         var first = true
         
@@ -740,13 +862,15 @@ extension JSONDirectSerializer {
             self.innerSerializer = wrappingSerializer
         }
         
-        public mutating func serialize(_ byte: UInt8) throws(SerializationError) {
+        @inline(__always)
+        mutating func serialize(_ byte: UInt8) throws(SerializationError) {
             innerSerializer.state.writer.prepareForArrayElement(first: first)
             first = false
             byte.withDecimalDescriptionSpan { innerSerializer.state.writer.serializeSimpleStringContentsSpan($0) }
         }
         
-        public mutating func serialize(_ bytes: RawSpan) throws(SerializationError) {
+        @inline(__always)
+        mutating func serialize(_ bytes: RawSpan) throws(SerializationError) {
             bytes.withUnsafeBytes { buffer in
                 for byte in buffer {
                     innerSerializer.state.writer.prepareForArrayElement(first: first)
@@ -756,7 +880,8 @@ extension JSONDirectSerializer {
             }
         }
         
-        public consuming func finish() throws(SerializationError) {
+        @inline(__always)
+        consuming func finish() throws(SerializationError) {
             innerSerializer.state.depth &-= 1
             innerSerializer.state.writer.finishArray(empty: first)
         }
