@@ -21,7 +21,7 @@ internal struct _IntegerKeyVisitor<T: FixedWidthInteger>: DeserializationStringV
     @usableFromInline
     typealias DeserializedValue = T
 
-    @inlinable
+    @usableFromInline
     init() {}
 
     @inlinable
@@ -47,7 +47,6 @@ extension JSONParserDeserializer {
         @usableFromInline
         internal var inner: JSONParserDeserializer
 
-        @inlinable
         @_lifetime(copy inner)
         internal init(inner: consuming JSONParserDeserializer) {
             self.inner = inner
@@ -57,18 +56,16 @@ extension JSONParserDeserializer {
             inner.structurePath
         }
 
-        @inlinable
         public consuming func deserialize(_: String.Type) throws(DeserializationError) -> String {
             try inner.deserialize(String.self)
         }
 
-        @inlinable
         @_lifetime(copy self)
         public consuming func deserializeString<V: DeserializationStringVisitor & ~Copyable>(_ visitor: borrowing V) throws(DeserializationError) -> V.DeserializedValue {
             try inner.deserializeString(visitor)
         }
 
-        @inlinable
+        @usableFromInline
         internal consuming func deserializeInteger<T: FixedWidthInteger>(_: T.Type) throws(DeserializationError) -> T {
             try inner.deserializeString(_IntegerKeyVisitor<T>())
         }
@@ -93,7 +90,6 @@ extension JSONParserDeserializer {
             false
         }
 
-        @inlinable
         public consuming func skip() throws(DeserializationError) {
             try inner.skip()
         }
@@ -122,7 +118,6 @@ extension JSONPrimitiveDeserializer {
 
         public let structurePath: StructurePath
 
-        @inlinable
         internal init(key: String, structurePath: StructurePath) {
             self.key = key
             self.structurePath = structurePath

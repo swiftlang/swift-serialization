@@ -52,7 +52,7 @@ public struct DeserializationError: Error, Sendable {
         case custom(String)
     }
 
-    public struct SourceLocation: Hashable, Sendable {
+    @frozen public struct SourceLocation: Hashable, Sendable {
         public var byteOffset: Int
         /// 1-based line, if known.
         public var line: Int?
