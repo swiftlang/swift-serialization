@@ -157,7 +157,7 @@ public struct JSONPrimitiveDeserializer: JSONDeserializerProtocol {
         }
     }
     
-    public struct FieldDeserializer: CommonFieldDeserializer, JSONFieldDeserializer {
+    @frozen public struct FieldDeserializer: CommonFieldDeserializer, JSONFieldDeserializer {
         @usableFromInline
         internal var string: String
         

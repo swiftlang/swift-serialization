@@ -156,17 +156,24 @@ extension JSONPrimitive.Number: Equatable {
 
 extension JSONPrimitive: Equatable {
     public static func == (lhs: JSONPrimitive, rhs: JSONPrimitive) -> Bool {
-        // Note: string equality is UTF-8 byte sequence equivalence. This agrees with RFC 8259, but disagrees with JSONDecoder.
-        switch (lhs, rhs) {
-        case (.null, .null): true
-        case (.bool(let b1), .bool(let b2)): b1 == b2
-        case (.string(let s1), .string(let s2)): _utf8BytesEqual(s1, s2)
-        case (.number(let n1), .number(let n2)): n1 == n2
-        case (.array(let a1), .array(let a2)): a1 == a2
-        case (.dictionary(let d1), .dictionary(let d2)):
-            _dictionaryEntriesEqual(d1, d2)
-        default: false
-        }
+        _primitivesEqual(lhs, rhs)
+    }
+}
+
+// The recursion goes through this internal function rather than the public `==`: public functions on non-frozen types
+// use the resilient (indirect) calling convention, which costs a copy of every node visited.
+private func _primitivesEqual(_ lhs: JSONPrimitive, _ rhs: JSONPrimitive) -> Bool {
+    // Note: string equality is UTF-8 byte sequence equivalence. This agrees with RFC 8259, but disagrees with JSONDecoder.
+    switch (lhs, rhs) {
+    case (.null, .null): true
+    case (.bool(let b1), .bool(let b2)): b1 == b2
+    case (.string(let s1), .string(let s2)): _utf8BytesEqual(s1, s2)
+    case (.number(let n1), .number(let n2)): _utf8BytesEqual(n1.string, n2.string)
+    case (.array(let a1), .array(let a2)):
+        a1.count == a2.count && a1.indices.allSatisfy { _primitivesEqual(a1[$0], a2[$0]) }
+    case (.dictionary(let d1), .dictionary(let d2)):
+        _dictionaryEntriesEqual(d1, d2)
+    default: false
     }
 }
 
@@ -195,7 +202,7 @@ private func _dictionaryEntriesEqual(
         guard let match = indicesByKey[entry.key]?.first(where: { index in
             !matched[index]
                 && _utf8BytesEqual(entry.key, rhs[index].key)
-                && entry.value == rhs[index].value
+                && _primitivesEqual(entry.value, rhs[index].value)
         }) else {
             return false
         }

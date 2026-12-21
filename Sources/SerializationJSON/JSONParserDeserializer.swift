@@ -15,6 +15,10 @@ import Serialization
 // TODO: EMBEDDED: Don't use the `final class` Internals type for Embedded only. We shouldn't have the same typed-throws overhead there anyway.
 
 public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Escapable {
+    // Cold error paths live out of line so the hot functions have no opaque-layout locals (StructurePath, ...).
+    @inline(never) @usableFromInline
+    func _lift(_ error: JSONError) -> DeserializationError { error.at(self.structurePath) }
+
     @usableFromInline
     internal typealias Options = JSONDeserializer.Options
     
@@ -46,6 +50,9 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Esca
     public typealias StructDeserializer = DictionaryDeserializer
     
     public struct DictionaryDeserializer: JSONDictionaryDeserializer, ~Copyable, ~Escapable {
+        @inline(never) @usableFromInline
+        func _liftFromParserState(_ error: JSONError) -> DeserializationError { error.at(self.parserState.structurePath) }
+
         public typealias FieldDeserializer = JSONParserDeserializer.FieldDeserializer
         public typealias KeyDeserializer = JSONParserDeserializer.KeyDeserializer
         public typealias ValueDeserializer = JSONParserDeserializer
@@ -60,7 +67,7 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Esca
         let isMidContainer: Bool
         
         /// What the last call handed out and the container still has to move past.
-        enum Pending: ~Escapable {
+        @usableFromInline enum Pending: ~Escapable {
             case nothing
             /// A key was read, but not its value.
             case key(RawSpan)
@@ -98,7 +105,7 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Esca
                 }
             } catch {
                 // The error is at the parent's path, which `self.parserState` still has the node of.
-                throw error.at(self.parserState.structurePath)
+                throw self._liftFromParserState(error)
             }
         }
         
@@ -117,7 +124,7 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Esca
             JSONParserDeserializer(state: ParserState(reborrowing: &parserState, node: MutableRef(&pathNode)), midContainer: midContainer)
         }
         
-        @inline(__always)
+        @inline(never)
         func liftError(_ error: _JSONDeserializationError) -> DeserializationError {
             switch error {
             case .json(let error): error.at(pathNode.path)
@@ -330,12 +337,12 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Esca
         }
     }
     
-    public struct FieldDeserializer: JSONFieldDeserializer, ~Escapable {
+    @frozen public struct FieldDeserializer: JSONFieldDeserializer, ~Escapable {
         @usableFromInline
-        let string: ParserState.DocumentReader.ParsedString
+        let string: ParsedString
         
         @_lifetime(copy string)
-        init(string: ParserState.DocumentReader.ParsedString) {
+        init(string: ParsedString) {
             self.string = string
         }
         
@@ -362,6 +369,9 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Esca
     }
     
     public struct ArrayDeserializer: JSONArrayDeserializer, ~Copyable, ~Escapable {
+        @inline(never) @usableFromInline
+        func _liftFromParserState(_ error: JSONError) -> DeserializationError { error.at(self.parserState.structurePath) }
+
         public typealias ElementDeserializer = JSONParserDeserializer
         
         @usableFromInline var parserState: ParserState
@@ -393,7 +403,7 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Esca
                 hasNext = try self.parserState.prepareForArrayElement(first: true, consumingCloseBracket: false)
             } catch {
                 // The error is at the parent's path, which `self.parserState` still has the node of.
-                throw error.at(self.parserState.structurePath)
+                throw self._liftFromParserState(error)
             }
         }
         
@@ -417,10 +427,15 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Esca
                 preElementOffset = parserState.reader.readOffset
                 return JSONParserDeserializer(state: ParserState(reborrowing: &parserState, node: MutableRef(&pathNode)))
             } catch {
-                switch error {
-                case .json(let error): throw error.at(pathNode.path)
-                case .deserialization(let error): throw error
-                }
+                throw _liftNextElementError(error)
+            }
+        }
+
+        @inline(never) @usableFromInline
+        func _liftNextElementError(_ error: _JSONDeserializationError) -> DeserializationError {
+            switch error {
+            case .json(let error): return error.at(pathNode.path)
+            case .deserialization(let error): return error
             }
         }
         
@@ -563,7 +578,7 @@ extension JSONParserDeserializer {
         } catch {
             switch error {
             case .json(let error):
-                throw error.at(self.structurePath)
+                throw self._lift(error)
             case .deserialization(let error):
                 throw error
             }
@@ -574,7 +589,7 @@ extension JSONParserDeserializer {
         do {
             try state.reader.consumeWhitespaceAndPeek()
         } catch {
-            throw error.at(self.structurePath)
+            throw self._lift(error)
         }
         return try state.deserialize(hint)
     }
@@ -583,7 +598,7 @@ extension JSONParserDeserializer {
         do {
             try state.reader.consumeWhitespaceAndPeek()
         } catch {
-            throw error.at(self.structurePath)
+            throw self._lift(error)
         }
         return try state.deserialize(hint)
     }
@@ -592,7 +607,7 @@ extension JSONParserDeserializer {
         do {
             try state.reader.consumeWhitespaceAndPeek()
         } catch {
-            throw error.at(self.structurePath)
+            throw self._lift(error)
         }
         return try state.deserialize(hint)
     }
@@ -601,7 +616,7 @@ extension JSONParserDeserializer {
         do {
             try state.reader.consumeWhitespaceAndPeek()
         } catch {
-            throw error.at(self.structurePath)
+            throw self._lift(error)
         }
         return try state.deserialize(hint)
     }
@@ -610,7 +625,7 @@ extension JSONParserDeserializer {
         do {
             try state.reader.consumeWhitespaceAndPeek()
         } catch {
-            throw error.at(self.structurePath)
+            throw self._lift(error)
         }
         return try state.deserialize(hint)
     }
@@ -619,7 +634,7 @@ extension JSONParserDeserializer {
         do {
             try state.reader.consumeWhitespaceAndPeek()
         } catch {
-            throw error.at(self.structurePath)
+            throw self._lift(error)
         }
         return try state.deserialize(hint)
     }
@@ -629,7 +644,7 @@ extension JSONParserDeserializer {
         do {
             try state.reader.consumeWhitespaceAndPeek()
         } catch {
-            throw error.at(self.structurePath)
+            throw self._lift(error)
         }
         return try state.deserialize(hint)
     }
@@ -638,7 +653,7 @@ extension JSONParserDeserializer {
         do {
             try state.reader.consumeWhitespaceAndPeek()
         } catch {
-            throw error.at(self.structurePath)
+            throw self._lift(error)
         }
         return try state.deserialize(hint)
     }
@@ -647,7 +662,7 @@ extension JSONParserDeserializer {
         do {
             try state.reader.consumeWhitespaceAndPeek()
         } catch {
-            throw error.at(self.structurePath)
+            throw self._lift(error)
         }
         return try state.deserialize(hint)
     }
@@ -656,7 +671,7 @@ extension JSONParserDeserializer {
         do {
             try state.reader.consumeWhitespaceAndPeek()
         } catch {
-            throw error.at(self.structurePath)
+            throw self._lift(error)
         }
         return try state.deserialize(hint)
     }
@@ -665,7 +680,7 @@ extension JSONParserDeserializer {
         do {
             try state.reader.consumeWhitespaceAndPeek()
         } catch {
-            throw error.at(self.structurePath)
+            throw self._lift(error)
         }
         return try state.deserialize(hint)
     }
@@ -674,7 +689,7 @@ extension JSONParserDeserializer {
         do {
             try state.reader.consumeWhitespaceAndPeek()
         } catch {
-            throw error.at(self.structurePath)
+            throw self._lift(error)
         }
         return try state.deserialize(hint)
     }
@@ -686,7 +701,7 @@ extension JSONParserDeserializer {
         } catch {
             switch error {
             case .json(let error):
-                throw error.at(self.structurePath)
+                throw self._lift(error)
             case .deserialization(let error):
                 throw error
             }
@@ -700,7 +715,7 @@ extension JSONParserDeserializer {
         } catch {
             switch error {
             case .json(let error):
-                throw error.at(self.structurePath)
+                throw self._lift(error)
             case .deserialization(let error):
                 throw error
             }
@@ -722,7 +737,7 @@ extension JSONParserDeserializer {
         } catch {
             switch error {
             case .json(let error):
-                throw error.at(self.structurePath)
+                throw self._lift(error)
             case .deserialization(let error):
                 throw error
             }
@@ -755,7 +770,7 @@ extension JSONParserDeserializer {
         } catch {
             switch error {
             case .json(let error):
-                throw error.at(self.structurePath)
+                throw self._lift(error)
             case .deserialization(let error):
                 throw error.settingStructurePathIfAbsent(self.structurePath)
             }
@@ -782,7 +797,7 @@ extension JSONParserDeserializer {
         } catch {
             switch error {
             case .json(let error):
-                throw error.at(self.structurePath)
+                throw self._lift(error)
             case .deserialization(let error):
                 throw error.settingStructurePathIfAbsent(self.structurePath)
             }
@@ -800,7 +815,7 @@ extension JSONParserDeserializer {
                 return false
             }
         } catch {
-            throw error.at(self.structurePath)
+            throw self._lift(error)
         }
     }
     
@@ -808,7 +823,7 @@ extension JSONParserDeserializer {
         try state.skipValue()
     }
     
-    @inline(__always)
+    @inline(never)
     static func deserializationError(from error: _JSONDeserializationError, at state: borrowing ParserState) -> DeserializationError {
         switch error {
         case .json(let error): error.at(state.structurePath)
@@ -1157,7 +1172,7 @@ extension JSONParserDeserializer: CommonDeserializer {
         } catch {
             switch error {
             case .json(let error):
-                throw error.at(self.structurePath)
+                throw self._lift(error)
             case .deserialization(let error):
                 throw error
             }
