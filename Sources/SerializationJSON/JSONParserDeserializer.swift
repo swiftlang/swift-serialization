@@ -14,7 +14,13 @@ import Serialization
 
 // TODO: EMBEDDED: Don't use the `final class` Internals type for Embedded only. We shouldn't have the same typed-throws overhead there anyway.
 
-public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Escapable {
+// Frozen only so its conformances are fragile (clients can devirtualize and specialize through them). Its one
+// stored property is the non-frozen core, so this commits to nothing about its state.
+@frozen public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Escapable {
+    // Cold error path, kept out of line so the hot functions have no opaque-layout locals (such as `StructurePath`).
+    @inline(never)
+    func _lift(_ error: JSONError) -> DeserializationError { error.at(self.structurePath) }
+
     @usableFromInline
     internal typealias Options = JSONDeserializer.Options
     
@@ -22,18 +28,22 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Esca
     @usableFromInline
     internal static var maximumRecursionDepth: Int { 512 }
     
+    var _core: _JSONParserDeserializerCore
+
     // `state` is a copy of the owner's input view. All copies share one `ParserProgress`, so a consumed deserializer leaves the reader where it stopped.
-    @usableFromInline
-    internal var state: ParserState
-    
-    @usableFromInline
-    internal var midContainer: Bool
-        
+    internal var state: ParserState {
+        @_lifetime(copy self)
+        _read { yield _core.state }
+        @_lifetime(&self)
+        _modify { yield &_core.state }
+    }
+
+    internal var midContainer: Bool { _core.midContainer }
+
     @usableFromInline
     @_lifetime(copy state)
     init(state: consuming ParserState, midContainer: Bool = false) {
-        self.state = state
-        self.midContainer = midContainer
+        _core = _JSONParserDeserializerCore(state: state, midContainer: midContainer)
     }
     
     public var structurePath: StructurePath {
@@ -45,14 +55,83 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Esca
     
     public typealias StructDeserializer = DictionaryDeserializer
     
-    public struct DictionaryDeserializer: JSONDictionaryDeserializer, ~Copyable, ~Escapable {
+    // Frozen only so its conformances are fragile (clients can devirtualize and specialize through them). Its one
+    // stored property is the non-frozen core, so this commits to nothing about its state.
+    @frozen public struct DictionaryDeserializer: JSONDictionaryDeserializer, ~Copyable, ~Escapable {
+        var _core: _DictionaryDeserializerCore
+
         public typealias FieldDeserializer = JSONParserDeserializer.FieldDeserializer
+
         public typealias KeyDeserializer = JSONParserDeserializer.KeyDeserializer
+
         public typealias ValueDeserializer = JSONParserDeserializer
+
+        public var capacityHint: Int? {
+            _core.capacityHint
+        }
+
+        @_lifetime(copy parserState)
+        init(parserState: consuming ParserState, midContainer: Bool) throws(DeserializationError) {
+            _core = try _DictionaryDeserializerCore(parserState: parserState, midContainer: midContainer)
+        }
+
+        public var structurePath: StructurePath {
+            _core.structurePath
+        }
+
+        public func prepareIntermediateValueStorage() -> JSONIntermediateKeyValueStorage {
+            _core.prepareIntermediateValueStorage()
+        }
+
+        @_lifetime(&self)
+        public mutating func expectField(required: Bool, matchingClosure: (UTF8Span) -> Bool, optimizedSafeStringKey: JSONSafeStringKey?) throws(DeserializationError) -> JSONParserDeserializer? {
+            try _core.expectField(required: required, matchingClosure: matchingClosure, optimizedSafeStringKey: optimizedSafeStringKey)
+        }
+
+        @_lifetime(self: copy self)
+        @_lifetime(copy self)
+        public mutating func nextField() throws(DeserializationError) -> FieldDeserializer? {
+            try _core.nextField()
+        }
+
+        @_lifetime(self: copy self)
+        public mutating func nextKey() throws(DeserializationError) -> String? {
+            try _core.nextKey()
+        }
+
+        @_lifetime(&self)
+        public mutating func nextKeyDeserializer() throws(DeserializationError) -> KeyDeserializer? {
+            try _core.nextKeyDeserializer()
+        }
+
+        @_lifetime(&self)
+        public mutating func nextValue() throws(DeserializationError) -> JSONParserDeserializer {
+            try _core.nextValue()
+        }
+
+        @_lifetime(&self)
+        public mutating func remainingFieldsDeserializer() throws(DeserializationError) -> JSONParserDeserializer {
+            try _core.remainingFieldsDeserializer()
+        }
+
+        public consuming func finish() throws(DeserializationError) {
+            try _core.finish()
+        }
+
+        @inline(__always)
+        consuming func finishAndLiftError() throws(_JSONDeserializationError) {
+            try _core.finishAndLiftError()
+        }
+    }
+
+    // The non-frozen core of `JSONParserDeserializer.DictionaryDeserializer`. Its contents can change freely between versions.
+    @usableFromInline struct _DictionaryDeserializerCore: ~Copyable, ~Escapable {
+        @inline(never)
+        func _liftFromParserState(_ error: JSONError) -> DeserializationError { error.at(self.parserState.structurePath) }
         
-        public var capacityHint: Int? { nil }
+        @inline(__always)
+        var capacityHint: Int? { nil }
         
-        @usableFromInline
         var parserState: ParserState
         
         // This object's path node. Value deserializers borrow it (`MutableRef`), which keeps this object pinned.
@@ -98,15 +177,17 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Esca
                 }
             } catch {
                 // The error is at the parent's path, which `self.parserState` still has the node of.
-                throw error.at(self.parserState.structurePath)
+                throw self._liftFromParserState(error)
             }
         }
         
-        public var structurePath: StructurePath {
+        @inline(__always)
+        var structurePath: StructurePath {
             pathNode.path
         }
         
-        public func prepareIntermediateValueStorage() -> JSONIntermediateKeyValueStorage {
+        @inline(__always)
+        func prepareIntermediateValueStorage() -> JSONIntermediateKeyValueStorage {
             .init(options: self.parserState.options)
         }
         
@@ -117,7 +198,7 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Esca
             JSONParserDeserializer(state: ParserState(reborrowing: &parserState, node: MutableRef(&pathNode)), midContainer: midContainer)
         }
         
-        @inline(__always)
+        @inline(never)
         func liftError(_ error: _JSONDeserializationError) -> DeserializationError {
             switch error {
             case .json(let error): error.at(pathNode.path)
@@ -126,7 +207,6 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Esca
         }
         
         /// Moves past the previous field's value and its separator, leaving the reader at the next key or the closing brace.
-        @usableFromInline
         internal mutating func settleAfterPreviousField() throws(_JSONDeserializationError) {
             switch pending {
             case .nothing:
@@ -157,8 +237,9 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Esca
             }
         }
         
+        @inline(__always)
         @_lifetime(&self)
-        public mutating func expectField(required: Bool, matchingClosure: (UTF8Span) -> Bool, optimizedSafeStringKey: JSONSafeStringKey?) throws(DeserializationError) -> JSONParserDeserializer? {
+        mutating func expectField(required: Bool, matchingClosure: (UTF8Span) -> Bool, optimizedSafeStringKey: JSONSafeStringKey?) throws(DeserializationError) -> JSONParserDeserializer? {
             do throws(_JSONDeserializationError) {
                 try settleAfterPreviousField()
                 // The dictionary could be empty.
@@ -203,9 +284,10 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Esca
             }
         }
         
+        @inline(__always)
         @_lifetime(self: copy self)
         @_lifetime(copy self)
-        public mutating func nextField() throws(DeserializationError) -> FieldDeserializer? {
+        mutating func nextField() throws(DeserializationError) -> FieldDeserializer? {
             do throws(_JSONDeserializationError) {
                 try settleAfterPreviousField()
                 let nextChar = try parserState.reader.consumeWhitespaceAndPeek() ^^ .jsonError
@@ -224,8 +306,9 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Esca
             }
         }
         
+        @inline(__always)
         @_lifetime(self: copy self)
-        public mutating func nextKey() throws(DeserializationError) -> String? {
+        mutating func nextKey() throws(DeserializationError) -> String? {
             do throws(_JSONDeserializationError) {
                 try settleAfterPreviousField()
                 let nextChar = try parserState.reader.consumeWhitespaceAndPeek() ^^ .jsonError
@@ -245,8 +328,9 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Esca
             }
         }
         
+        @inline(__always)
         @_lifetime(&self)
-        public mutating func nextKeyDeserializer() throws(DeserializationError) -> KeyDeserializer? {
+        mutating func nextKeyDeserializer() throws(DeserializationError) -> KeyDeserializer? {
             do throws(_JSONDeserializationError) {
                 try settleAfterPreviousField()
                 let nextChar = try parserState.reader.consumeWhitespaceAndPeek() ^^ .jsonError
@@ -265,8 +349,9 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Esca
             }
         }
         
+        @inline(__always)
         @_lifetime(&self)
-        public mutating func nextValue() throws(DeserializationError) -> JSONParserDeserializer {
+        mutating func nextValue() throws(DeserializationError) -> JSONParserDeserializer {
             do throws(_JSONDeserializationError) {
                 switch pending {
                 case .keyDeserializer(let offset):
@@ -298,8 +383,9 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Esca
             }
         }
         
+        @inline(__always)
         @_lifetime(&self)
-        public mutating func remainingFieldsDeserializer() throws(DeserializationError) -> JSONParserDeserializer {
+        mutating func remainingFieldsDeserializer() throws(DeserializationError) -> JSONParserDeserializer {
             do throws(_JSONDeserializationError) {
                 try settleAfterPreviousField()
                 return childDeserializer(midContainer: true)
@@ -308,7 +394,8 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Esca
             }
         }
         
-        public consuming func finish() throws(DeserializationError) {
+        @inline(__always)
+        consuming func finish() throws(DeserializationError) {
             if isMidContainer {
                 // The object itself is finished by whoever started it.
                     do throws(_JSONDeserializationError) {
@@ -330,17 +417,16 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Esca
         }
     }
     
-    public struct FieldDeserializer: JSONFieldDeserializer, ~Escapable {
+    @frozen public struct FieldDeserializer: JSONFieldDeserializer, ~Escapable {
         @usableFromInline
-        let string: ParserState.DocumentReader.ParsedString
+        let string: ParsedString
         
         @_lifetime(copy string)
-        init(string: ParserState.DocumentReader.ParsedString) {
+        init(string: ParsedString) {
             self.string = string
         }
         
         @_alwaysEmitIntoClient
-        @inlinable
         public func deserialize<T: DeserializationField>(_: T.Type) throws(DeserializationError) -> T {
             switch string {
             case .span(let span):
@@ -361,10 +447,43 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Esca
         }
     }
     
-    public struct ArrayDeserializer: JSONArrayDeserializer, ~Copyable, ~Escapable {
+    // Frozen only so its conformances are fragile (clients can devirtualize and specialize through them). Its one
+    // stored property is the non-frozen core, so this commits to nothing about its state.
+    @frozen public struct ArrayDeserializer: JSONArrayDeserializer, ~Copyable, ~Escapable {
+        var _core: _ArrayDeserializerCore
+
         public typealias ElementDeserializer = JSONParserDeserializer
+
+        @_lifetime(copy parserState)
+        init(parserState: consuming ParserState, midContainer: Bool) throws(DeserializationError) {
+            _core = try _ArrayDeserializerCore(parserState: parserState, midContainer: midContainer)
+        }
+
+        public var structurePath: StructurePath {
+            _core.structurePath
+        }
+
+        @_lifetime(&self)
+        public mutating func nextElement() throws(DeserializationError) -> JSONParserDeserializer? {
+            try _core.nextElement()
+        }
+
+        public consuming func finish() throws(DeserializationError) {
+            try _core.finish()
+        }
+
+        @inline(__always)
+        consuming func finishAndLiftError() throws(_JSONDeserializationError) {
+            try _core.finishAndLiftError()
+        }
+    }
+
+    // The non-frozen core of `JSONParserDeserializer.ArrayDeserializer`. Its contents can change freely between versions.
+    @usableFromInline struct _ArrayDeserializerCore: ~Copyable, ~Escapable {
+        @inline(never)
+        func _liftFromParserState(_ error: JSONError) -> DeserializationError { error.at(self.parserState.structurePath) }
         
-        @usableFromInline var parserState: ParserState
+        var parserState: ParserState
         var hasNext: Bool
         
         // This array's path node. Element deserializers borrow it (`MutableRef`), which keeps this array pinned.
@@ -372,6 +491,7 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Esca
         var elementPending = false
         var preElementOffset = 0
         
+        @usableFromInline
         @_lifetime(copy parserState)
         init(parserState: consuming ParserState, midContainer: Bool) throws(DeserializationError) {
             // See `DictionaryDeserializer.init(parserState:midContainer:)` for why the raw `parent` pointer is valid.
@@ -393,16 +513,18 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Esca
                 hasNext = try self.parserState.prepareForArrayElement(first: true, consumingCloseBracket: false)
             } catch {
                 // The error is at the parent's path, which `self.parserState` still has the node of.
-                throw error.at(self.parserState.structurePath)
+                throw self._liftFromParserState(error)
             }
         }
         
-        public var structurePath: StructurePath {
+        @inline(__always)
+        var structurePath: StructurePath {
             pathNode.path
         }
         
+        @inline(__always)
         @_lifetime(&self)
-        public mutating func nextElement() throws(DeserializationError) -> JSONParserDeserializer? {
+        mutating func nextElement() throws(DeserializationError) -> JSONParserDeserializer? {
             do throws(_JSONDeserializationError) {
                 if elementPending {
                     elementPending = false
@@ -417,14 +539,20 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Esca
                 preElementOffset = parserState.reader.readOffset
                 return JSONParserDeserializer(state: ParserState(reborrowing: &parserState, node: MutableRef(&pathNode)))
             } catch {
-                switch error {
-                case .json(let error): throw error.at(pathNode.path)
-                case .deserialization(let error): throw error
-                }
+                throw _liftNextElementError(error)
             }
         }
         
-        public consuming func finish() throws(DeserializationError) {
+        @inline(never)
+        func _liftNextElementError(_ error: _JSONDeserializationError) -> DeserializationError {
+            switch error {
+            case .json(let error): return error.at(pathNode.path)
+            case .deserialization(let error): return error
+            }
+        }
+
+        @inline(__always)
+        consuming func finish() throws(DeserializationError) {
             while let _ = try self.nextElement() { }
             parserState.finishArray()
         }
@@ -439,7 +567,7 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Esca
     
     @_lifetime(copy self)
     public consuming func beginStruct() throws(DeserializationError) -> StructDeserializer {
-        try StructDeserializer(parserState: self.state, midContainer: self.midContainer)
+        try StructDeserializer(parserState: self._core.state, midContainer: self._core.midContainer)
     }
     
     @_lifetime(copy self)
@@ -449,7 +577,7 @@ public struct JSONParserDeserializer: JSONDeserializerProtocol, ~Copyable, ~Esca
     
     @_lifetime(copy self)
     public consuming func beginArray() throws(DeserializationError) -> ArrayDeserializer {
-        try ArrayDeserializer(parserState: self.state, midContainer: self.midContainer)
+        try ArrayDeserializer(parserState: self._core.state, midContainer: self._core.midContainer)
     }
     
     
@@ -563,7 +691,7 @@ extension JSONParserDeserializer {
         } catch {
             switch error {
             case .json(let error):
-                throw error.at(self.structurePath)
+                throw self._lift(error)
             case .deserialization(let error):
                 throw error
             }
@@ -574,7 +702,7 @@ extension JSONParserDeserializer {
         do {
             try state.reader.consumeWhitespaceAndPeek()
         } catch {
-            throw error.at(self.structurePath)
+            throw self._lift(error)
         }
         return try state.deserialize(hint)
     }
@@ -583,7 +711,7 @@ extension JSONParserDeserializer {
         do {
             try state.reader.consumeWhitespaceAndPeek()
         } catch {
-            throw error.at(self.structurePath)
+            throw self._lift(error)
         }
         return try state.deserialize(hint)
     }
@@ -592,7 +720,7 @@ extension JSONParserDeserializer {
         do {
             try state.reader.consumeWhitespaceAndPeek()
         } catch {
-            throw error.at(self.structurePath)
+            throw self._lift(error)
         }
         return try state.deserialize(hint)
     }
@@ -601,7 +729,7 @@ extension JSONParserDeserializer {
         do {
             try state.reader.consumeWhitespaceAndPeek()
         } catch {
-            throw error.at(self.structurePath)
+            throw self._lift(error)
         }
         return try state.deserialize(hint)
     }
@@ -610,7 +738,7 @@ extension JSONParserDeserializer {
         do {
             try state.reader.consumeWhitespaceAndPeek()
         } catch {
-            throw error.at(self.structurePath)
+            throw self._lift(error)
         }
         return try state.deserialize(hint)
     }
@@ -619,7 +747,7 @@ extension JSONParserDeserializer {
         do {
             try state.reader.consumeWhitespaceAndPeek()
         } catch {
-            throw error.at(self.structurePath)
+            throw self._lift(error)
         }
         return try state.deserialize(hint)
     }
@@ -629,7 +757,7 @@ extension JSONParserDeserializer {
         do {
             try state.reader.consumeWhitespaceAndPeek()
         } catch {
-            throw error.at(self.structurePath)
+            throw self._lift(error)
         }
         return try state.deserialize(hint)
     }
@@ -638,7 +766,7 @@ extension JSONParserDeserializer {
         do {
             try state.reader.consumeWhitespaceAndPeek()
         } catch {
-            throw error.at(self.structurePath)
+            throw self._lift(error)
         }
         return try state.deserialize(hint)
     }
@@ -647,7 +775,7 @@ extension JSONParserDeserializer {
         do {
             try state.reader.consumeWhitespaceAndPeek()
         } catch {
-            throw error.at(self.structurePath)
+            throw self._lift(error)
         }
         return try state.deserialize(hint)
     }
@@ -656,7 +784,7 @@ extension JSONParserDeserializer {
         do {
             try state.reader.consumeWhitespaceAndPeek()
         } catch {
-            throw error.at(self.structurePath)
+            throw self._lift(error)
         }
         return try state.deserialize(hint)
     }
@@ -665,7 +793,7 @@ extension JSONParserDeserializer {
         do {
             try state.reader.consumeWhitespaceAndPeek()
         } catch {
-            throw error.at(self.structurePath)
+            throw self._lift(error)
         }
         return try state.deserialize(hint)
     }
@@ -674,7 +802,7 @@ extension JSONParserDeserializer {
         do {
             try state.reader.consumeWhitespaceAndPeek()
         } catch {
-            throw error.at(self.structurePath)
+            throw self._lift(error)
         }
         return try state.deserialize(hint)
     }
@@ -686,7 +814,7 @@ extension JSONParserDeserializer {
         } catch {
             switch error {
             case .json(let error):
-                throw error.at(self.structurePath)
+                throw self._lift(error)
             case .deserialization(let error):
                 throw error
             }
@@ -700,7 +828,7 @@ extension JSONParserDeserializer {
         } catch {
             switch error {
             case .json(let error):
-                throw error.at(self.structurePath)
+                throw self._lift(error)
             case .deserialization(let error):
                 throw error
             }
@@ -722,7 +850,7 @@ extension JSONParserDeserializer {
         } catch {
             switch error {
             case .json(let error):
-                throw error.at(self.structurePath)
+                throw self._lift(error)
             case .deserialization(let error):
                 throw error
             }
@@ -755,7 +883,7 @@ extension JSONParserDeserializer {
         } catch {
             switch error {
             case .json(let error):
-                throw error.at(self.structurePath)
+                throw self._lift(error)
             case .deserialization(let error):
                 throw error.settingStructurePathIfAbsent(self.structurePath)
             }
@@ -782,7 +910,7 @@ extension JSONParserDeserializer {
         } catch {
             switch error {
             case .json(let error):
-                throw error.at(self.structurePath)
+                throw self._lift(error)
             case .deserialization(let error):
                 throw error.settingStructurePathIfAbsent(self.structurePath)
             }
@@ -800,7 +928,7 @@ extension JSONParserDeserializer {
                 return false
             }
         } catch {
-            throw error.at(self.structurePath)
+            throw self._lift(error)
         }
     }
     
@@ -808,7 +936,7 @@ extension JSONParserDeserializer {
         try state.skipValue()
     }
     
-    @inline(__always)
+    @inline(never)
     static func deserializationError(from error: _JSONDeserializationError, at state: borrowing ParserState) -> DeserializationError {
         switch error {
         case .json(let error): error.at(state.structurePath)
@@ -1157,7 +1285,7 @@ extension JSONParserDeserializer: CommonDeserializer {
         } catch {
             switch error {
             case .json(let error):
-                throw error.at(self.structurePath)
+                throw self._lift(error)
             case .deserialization(let error):
                 throw error
             }
@@ -1237,3 +1365,15 @@ extension JSONParserDeserializer {
     }
 }
 #endif
+
+// The non-frozen core of `JSONParserDeserializer`. Its contents can change freely between versions.
+@usableFromInline struct _JSONParserDeserializerCore: ~Copyable, ~Escapable {
+    var state: JSONParserDeserializer.ParserState
+    let midContainer: Bool
+
+    @_lifetime(copy state)
+    init(state: consuming JSONParserDeserializer.ParserState, midContainer: Bool) {
+        self.state = state
+        self.midContainer = midContainer
+    }
+}

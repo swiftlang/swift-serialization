@@ -12,59 +12,117 @@
 
 import Serialization
 
-public struct JSONPrimitiveDeserializer: JSONDeserializerProtocol {
+// Frozen only so its conformances are fragile (clients can devirtualize and specialize through them). Its one
+// stored property is the non-frozen core, so this commits to nothing about its state.
+@frozen public struct JSONPrimitiveDeserializer: JSONDeserializerProtocol {
     public typealias Options = JSONDeserializer.Options
     
     // Structures with container nesting deeper than this limit are not valid.
     @usableFromInline
     internal static var maximumRecursionDepth: Int { 512 }
     
+    // The state lives in the core; these accessors keep the old names.
+    var _core: _JSONPrimitiveDeserializerCore
+
     @usableFromInline
-    internal var value: JSONPrimitive
-    
+    internal var value: JSONPrimitive {
+        _read { yield _core.value }
+        _modify { yield &_core.value }
+    }
+
     @usableFromInline
-    internal let options: Options
-    
+    internal var options: Options {
+        _read { yield _core.options }
+    }
+
     @usableFromInline
-    internal var depth: Int
-    
-    public internal(set) var structurePath: StructurePath
+    internal var depth: Int {
+        get { _core.depth }
+        _modify { yield &_core.depth }
+    }
+
+    public internal(set) var structurePath: StructurePath {
+        _read { yield _core.structurePath }
+        _modify { yield &_core.structurePath }
+    }
     
     public init(keysAndValues: JSONIntermediateKeyValueStorage, structurePath: StructurePath) {
-        self.value = .dictionary(keysAndValues.storage)
-        self.options = keysAndValues.options
-        self.structurePath = structurePath
-        self.depth = 0
+        self._core = _JSONPrimitiveDeserializerCore(value: .dictionary(keysAndValues.storage), options: keysAndValues.options, structurePath: structurePath, depth: 0)
     }
     
     // TODO: Public?
     public init(value: JSONPrimitive, options: Options = .init()) {
-        self.value = value
-        self.options = options
-        self.structurePath = .init([])
-        self.depth = 0
+        self._core = _JSONPrimitiveDeserializerCore(value: value, options: options, structurePath: .init([]), depth: 0)
     }
     
     @usableFromInline
     internal init(value: JSONPrimitive, options: Options, structurePath: StructurePath) {
-        self.value = value
-        self.options = options
-        self.structurePath = structurePath
-        self.depth = 0
+        self._core = _JSONPrimitiveDeserializerCore(value: value, options: options, structurePath: structurePath, depth: 0)
     }
     
     @usableFromInline
     internal init(value: JSONPrimitive, options: Options, structurePath: StructurePath, depth: Int) {
-        self.value = value
-        self.options = options
-        self.structurePath = structurePath
-        self.depth = depth
+        self._core = _JSONPrimitiveDeserializerCore(value: value, options: options, structurePath: structurePath, depth: depth)
     }
     
-    public struct StructDeserializer: CommonDictionaryDeserializer, CommonStructDeserializer, JSONDictionaryDeserializer, ~Copyable {
+    // Frozen only so its conformances are fragile (clients can devirtualize and specialize through them). Its one
+    // stored property is the non-frozen core, so this commits to nothing about its state.
+    @frozen public struct StructDeserializer: CommonDictionaryDeserializer, CommonStructDeserializer, JSONDictionaryDeserializer, ~Copyable {
+        var _core: _StructDeserializerCore
+
         public typealias FieldDeserializer = JSONPrimitiveDeserializer.FieldDeserializer
+
         public typealias ValueDeserializer = JSONPrimitiveDeserializer
+
         public typealias KeyDeserializer = JSONPrimitiveDeserializer.KeyDeserializer
+
+        public var capacityHint: Int? {
+            _core.capacityHint
+        }
+
+        public var structurePath: StructurePath {
+            _core.structurePath
+        }
+
+        init(elements: [(key: String, value: JSONPrimitive)], options: Options, structurePath: StructurePath, depth: Int = 0) throws(DeserializationError) {
+            _core = try _StructDeserializerCore(elements: elements, options: options, structurePath: structurePath, depth: depth)
+        }
+
+        public mutating func expectField(required: Bool, matchingClosure: (UTF8Span) -> Bool, optimizedSafeStringKey: JSONSafeStringKey?) throws(DeserializationError) -> JSONPrimitiveDeserializer? {
+            try _core.expectField(required: required, matchingClosure: matchingClosure, optimizedSafeStringKey: optimizedSafeStringKey)
+        }
+
+        public mutating func nextField() throws(DeserializationError) -> FieldDeserializer? {
+            try _core.nextField()
+        }
+
+        public mutating func nextKey() throws(DeserializationError) -> String? {
+            try _core.nextKey()
+        }
+
+        public mutating func nextKeyDeserializer() throws(DeserializationError) -> KeyDeserializer? {
+            try _core.nextKeyDeserializer()
+        }
+
+        public mutating func nextValue() throws(DeserializationError) -> JSONPrimitiveDeserializer {
+            try _core.nextValue()
+        }
+
+        public mutating func remainingFieldsDeserializer() throws(DeserializationError) -> JSONPrimitiveDeserializer {
+            try _core.remainingFieldsDeserializer()
+        }
+
+        public consuming func finish() throws(DeserializationError) {
+            try _core.finish()
+        }
+
+        public func prepareIntermediateValueStorage() -> JSONIntermediateKeyValueStorage {
+            _core.prepareIntermediateValueStorage()
+        }
+    }
+
+    // The non-frozen core of `JSONPrimitiveDeserializer.StructDeserializer`. Its contents can change freely between versions.
+    @usableFromInline struct _StructDeserializerCore: ~Copyable {
         
         internal let elements: [(key: String, value: JSONPrimitive)]
         // The index of the next entry to hand out.
@@ -73,8 +131,8 @@ public struct JSONPrimitiveDeserializer: JSONDeserializerProtocol {
         internal let options: Options
         internal let depth: Int
         
-        public let capacityHint: Int?
-        public let structurePath: StructurePath
+        let capacityHint: Int?
+        let structurePath: StructurePath
         
         init(elements: [(key: String, value: JSONPrimitive)], options: Options, structurePath: StructurePath, depth: Int = 0) throws(DeserializationError) {
             // Check depth limit before creating container
@@ -98,7 +156,8 @@ public struct JSONPrimitiveDeserializer: JSONDeserializerProtocol {
             return elements[position]
         }
         
-        public mutating func expectField(required: Bool, matchingClosure: (UTF8Span) -> Bool, optimizedSafeStringKey: JSONSafeStringKey?) throws(DeserializationError) -> JSONPrimitiveDeserializer? {
+        @inline(__always)
+        mutating func expectField(required: Bool, matchingClosure: (UTF8Span) -> Bool, optimizedSafeStringKey: JSONSafeStringKey?) throws(DeserializationError) -> JSONPrimitiveDeserializer? {
             guard position < elements.count else {
                 return nil
             }
@@ -119,25 +178,29 @@ public struct JSONPrimitiveDeserializer: JSONDeserializerProtocol {
             return JSONPrimitiveDeserializer(value: value, options: self.options, structurePath: self.structurePath.appending(key), depth: self.depth)
         }
         
-        public mutating func nextField() throws(DeserializationError) -> FieldDeserializer? {
+        @inline(__always)
+        mutating func nextField() throws(DeserializationError) -> FieldDeserializer? {
             guard let entry = takeFirst() else { return nil }
             pending = entry
             return FieldDeserializer(string: entry.key)
         }
         
-        public mutating func nextKey() throws(DeserializationError) -> String? {
+        @inline(__always)
+        mutating func nextKey() throws(DeserializationError) -> String? {
             guard let entry = takeFirst() else { return nil }
             pending = entry
             return entry.key
         }
         
-        public mutating func nextKeyDeserializer() throws(DeserializationError) -> KeyDeserializer? {
+        @inline(__always)
+        mutating func nextKeyDeserializer() throws(DeserializationError) -> KeyDeserializer? {
             guard let entry = takeFirst() else { return nil }
             pending = entry
             return KeyDeserializer(key: entry.key, structurePath: self.structurePath.appending(entry.key))
         }
         
-        public mutating func nextValue() throws(DeserializationError) -> JSONPrimitiveDeserializer {
+        @inline(__always)
+        mutating func nextValue() throws(DeserializationError) -> JSONPrimitiveDeserializer {
             guard let (key, value) = pending else {
                 preconditionFailure("nextValue() must follow nextField(), nextKey() or nextKeyDeserializer()")
             }
@@ -145,24 +208,26 @@ public struct JSONPrimitiveDeserializer: JSONDeserializerProtocol {
             return JSONPrimitiveDeserializer(value: value, options: self.options, structurePath: self.structurePath.appending(key), depth: self.depth)
         }
         
-        public mutating func remainingFieldsDeserializer() throws(DeserializationError) -> JSONPrimitiveDeserializer {
+        @inline(__always)
+        mutating func remainingFieldsDeserializer() throws(DeserializationError) -> JSONPrimitiveDeserializer {
             // TODO: Is this the right behavior with regards to the diictionary? Should we empty the dictionary after this?
             JSONPrimitiveDeserializer(value: .dictionary(Array(self.elements[position...])), options: self.options, structurePath: self.structurePath, depth: self.depth)
         }
         
-        public consuming func finish() throws(DeserializationError) { }
+        @inline(__always)
+        consuming func finish() throws(DeserializationError) { }
         
-        public func prepareIntermediateValueStorage() -> JSONIntermediateKeyValueStorage {
+        @inline(__always)
+        func prepareIntermediateValueStorage() -> JSONIntermediateKeyValueStorage {
             .init(options: self.options)
         }
     }
     
-    public struct FieldDeserializer: CommonFieldDeserializer, JSONFieldDeserializer {
+    @frozen public struct FieldDeserializer: CommonFieldDeserializer, JSONFieldDeserializer {
         @usableFromInline
         internal var string: String
         
         @_alwaysEmitIntoClient
-        @inlinable
         public func deserialize<T: DeserializationField>(_: T.Type) throws(DeserializationError) -> T {
             return try T.field(for: string)
         }
@@ -174,13 +239,41 @@ public struct JSONPrimitiveDeserializer: JSONDeserializerProtocol {
 
     }
     
-    public struct ArrayDeserializer: CommonArrayDeserializer, JSONArrayDeserializer, ~Copyable {
+    // Frozen only so its conformances are fragile (clients can devirtualize and specialize through them). Its one
+    // stored property is the non-frozen core, so this commits to nothing about its state.
+    @frozen public struct ArrayDeserializer: CommonArrayDeserializer, JSONArrayDeserializer, ~Copyable {
+        var _core: _ArrayDeserializerCore
+
         public typealias ElementDeserializer = JSONPrimitiveDeserializer
+
+        public var structurePath: StructurePath {
+            _core.structurePath
+        }
+
+        init(array: [JSONPrimitive], options: JSONDeserializer.Options, structurePath: StructurePath, depth: Int = 0) throws(DeserializationError) {
+            _core = try _ArrayDeserializerCore(array: array, options: options, structurePath: structurePath, depth: depth)
+        }
+
+        public var capacityHint: Int? {
+            _core.capacityHint
+        }
+
+        public mutating func nextElement() throws(DeserializationError) -> JSONPrimitiveDeserializer? {
+            try _core.nextElement()
+        }
+
+        public consuming func finish() throws(DeserializationError) {
+            try _core.finish()
+        }
+    }
+
+    // The non-frozen core of `JSONPrimitiveDeserializer.ArrayDeserializer`. Its contents can change freely between versions.
+    @usableFromInline struct _ArrayDeserializerCore: ~Copyable {
         
         let array: [JSONPrimitive]
         let options: JSONDeserializer.Options
         let depth: Int
-        public let structurePath: StructurePath
+        let structurePath: StructurePath
         var elementStructurePath: StructurePath
         var idx: Int = 0
         
@@ -197,11 +290,13 @@ public struct JSONPrimitiveDeserializer: JSONDeserializerProtocol {
             self.depth = depth + 1
         }
         
-        public var capacityHint: Int? {
+        @inline(__always)
+        var capacityHint: Int? {
             array.count
         }
                 
-        public mutating func nextElement() throws(DeserializationError) -> JSONPrimitiveDeserializer? {
+        @inline(__always)
+        mutating func nextElement() throws(DeserializationError) -> JSONPrimitiveDeserializer? {
             if idx == array.endIndex { return nil }
             let value = array[idx]
             idx += 1
@@ -209,7 +304,8 @@ public struct JSONPrimitiveDeserializer: JSONDeserializerProtocol {
             return JSONPrimitiveDeserializer(value: value, options: options, structurePath: self.elementStructurePath, depth: self.depth)
         }
         
-        public consuming func finish() throws(DeserializationError) { }
+        @inline(__always)
+        consuming func finish() throws(DeserializationError) { }
     }
 
     public consuming func beginStruct() throws(DeserializationError) -> StructDeserializer {
@@ -611,5 +707,20 @@ extension JSONPrimitive {
         case .string(let string): .typeMismatch(expected: expectedTypeDescription, found: "\"\(string)\"", at: path)
         case .null: .typeMismatch(expected: expectedTypeDescription, found: "null", at: path)
         }
+    }
+}
+
+// The non-frozen core of `JSONPrimitiveDeserializer`. Its contents can change freely between versions.
+@usableFromInline struct _JSONPrimitiveDeserializerCore {
+    var value: JSONPrimitive
+    let options: JSONDeserializer.Options
+    var depth: Int
+    var structurePath: StructurePath
+
+    init(value: JSONPrimitive, options: JSONDeserializer.Options, structurePath: StructurePath, depth: Int) {
+        self.value = value
+        self.options = options
+        self.structurePath = structurePath
+        self.depth = depth
     }
 }

@@ -21,7 +21,7 @@ internal struct _IntegerKeyVisitor<T: FixedWidthInteger>: DeserializationStringV
     @usableFromInline
     typealias DeserializedValue = T
 
-    @inlinable
+    @usableFromInline
     init() {}
 
     @inlinable
@@ -37,40 +37,37 @@ internal struct _IntegerKeyVisitor<T: FixedWidthInteger>: DeserializationStringV
 extension JSONParserDeserializer {
     /// Deserializes a JSON object key, which is always a string. It reads the key as a string, or an integer from the
     /// key's text. Anything else is unsupported.
-    public struct KeyDeserializer: CommonDeserializer, ~Copyable, ~Escapable {
+    // Frozen only so its conformances are fragile (clients can devirtualize and specialize through them). Its one
+    // stored property is the non-frozen core, so this commits to nothing about its state.
+    @frozen public struct KeyDeserializer: CommonDeserializer, ~Copyable, ~Escapable {
         public typealias StructDeserializer = JSONParserDeserializer.StructDeserializer
         public typealias DictionaryDeserializer = JSONParserDeserializer.DictionaryDeserializer
         public typealias ArrayDeserializer = JSONParserDeserializer.ArrayDeserializer
         public typealias FieldDeserializer = JSONParserDeserializer.FieldDeserializer
 
-        // Positioned at the key's opening quote.
-        @usableFromInline
-        internal var inner: JSONParserDeserializer
+        var _core: _KeyDeserializerCore
 
-        @inlinable
         @_lifetime(copy inner)
         internal init(inner: consuming JSONParserDeserializer) {
-            self.inner = inner
+            _core = _KeyDeserializerCore(inner: inner)
         }
 
         public var structurePath: StructurePath {
-            inner.structurePath
+            _core.inner.structurePath
         }
 
-        @inlinable
         public consuming func deserialize(_: String.Type) throws(DeserializationError) -> String {
-            try inner.deserialize(String.self)
+            try _core.inner.deserialize(String.self)
         }
 
-        @inlinable
         @_lifetime(copy self)
         public consuming func deserializeString<V: DeserializationStringVisitor & ~Copyable>(_ visitor: borrowing V) throws(DeserializationError) -> V.DeserializedValue {
-            try inner.deserializeString(visitor)
+            try _core.inner.deserializeString(visitor)
         }
 
-        @inlinable
+        @usableFromInline
         internal consuming func deserializeInteger<T: FixedWidthInteger>(_: T.Type) throws(DeserializationError) -> T {
-            try inner.deserializeString(_IntegerKeyVisitor<T>())
+            try _core.inner.deserializeString(_IntegerKeyVisitor<T>())
         }
 
         @inlinable public consuming func deserialize(_ type: Int.Type) throws(DeserializationError) -> Int { try deserializeInteger(type) }
@@ -93,9 +90,8 @@ extension JSONParserDeserializer {
             false
         }
 
-        @inlinable
         public consuming func skip() throws(DeserializationError) {
-            try inner.skip()
+            try _core.inner.skip()
         }
 
         public var supportsDeserializeAny: Bool { true }
@@ -103,7 +99,20 @@ extension JSONParserDeserializer {
         /// Visits the key as a string.
         @_lifetime(copy self)
         public consuming func deserializeAny<V: CommonDeserializationVisitor>(_ visitor: V) throws(DeserializationError) -> V.DeserializedValue {
-            try inner.deserializeAny(visitor)
+            try _core.inner.deserializeAny(visitor)
+        }
+    }
+}
+
+extension JSONParserDeserializer {
+    // The non-frozen core of `JSONParserDeserializer.KeyDeserializer`. Its contents can change freely between versions.
+    @usableFromInline struct _KeyDeserializerCore: ~Copyable, ~Escapable {
+        // Positioned at the key's opening quote.
+        var inner: JSONParserDeserializer
+
+        @_lifetime(copy inner)
+        init(inner: consuming JSONParserDeserializer) {
+            self.inner = inner
         }
     }
 }
@@ -111,21 +120,24 @@ extension JSONParserDeserializer {
 extension JSONPrimitiveDeserializer {
     /// Deserializes a JSON object key, which is always a string. It reads the key as a string, or an integer from the
     /// key's text. Anything else is unsupported.
-    public struct KeyDeserializer: CommonDeserializer {
+    // Frozen only so its conformances are fragile (clients can devirtualize and specialize through them). Its one
+    // stored property is the non-frozen core, so this commits to nothing about its state.
+    @frozen public struct KeyDeserializer: CommonDeserializer {
         public typealias StructDeserializer = JSONPrimitiveDeserializer.StructDeserializer
         public typealias DictionaryDeserializer = JSONPrimitiveDeserializer.DictionaryDeserializer
         public typealias ArrayDeserializer = JSONPrimitiveDeserializer.ArrayDeserializer
         public typealias FieldDeserializer = JSONPrimitiveDeserializer.FieldDeserializer
 
+        // The state lives in the core; these accessors keep the old names.
+        var _core: _PrimitiveKeyDeserializerCore
+
         @usableFromInline
-        internal let key: String
+        internal var key: String { _core.key }
 
-        public let structurePath: StructurePath
+        public var structurePath: StructurePath { _core.structurePath }
 
-        @inlinable
         internal init(key: String, structurePath: StructurePath) {
-            self.key = key
-            self.structurePath = structurePath
+            self._core = _PrimitiveKeyDeserializerCore(key: key, structurePath: structurePath)
         }
 
         @inlinable
@@ -173,5 +185,16 @@ extension JSONPrimitiveDeserializer {
         public consuming func deserializeAny<V: CommonDeserializationVisitor>(_ visitor: V) throws(DeserializationError) -> V.DeserializedValue {
             try visitor.visitString(key)
         }
+    }
+}
+
+// The non-frozen core of `JSONPrimitiveDeserializer.KeyDeserializer`. Its contents can change freely between versions.
+@usableFromInline struct _PrimitiveKeyDeserializerCore {
+    let key: String
+    let structurePath: StructurePath
+
+    init(key: String, structurePath: StructurePath) {
+        self.key = key
+        self.structurePath = structurePath
     }
 }

@@ -27,8 +27,33 @@ extension JSONParserDeserializer {
         var options: JSONDeserializer.Options
     }
     
+    @frozen @usableFromInline
+    enum ParsedString: ~Escapable {
+        case string(String, UTF8Span)
+        case span(UTF8Span)
+
+        var bytes: RawSpan {
+            @_lifetime(copy self)
+            get {
+                switch self {
+                case .string(_, let span), .span(let span):
+                    span.span.bytes
+                }
+            }
+        }
+    }
+
     @usableFromInline
     internal struct ParserState: ~Copyable, ~Escapable {
+        // Cold error path, kept out of line so the hot functions have no opaque-layout locals (such as `StructurePath`).
+        @inline(never) @usableFromInline
+        func _liftError(_ error: _JSONDeserializationError) -> DeserializationError {
+            switch error {
+            case .json(let error): return error.at(self.structurePath)
+            case .deserialization(let error): return error
+            }
+        }
+
         @usableFromInline
         var reader: DocumentReader
 
@@ -49,14 +74,12 @@ extension JSONParserDeserializer {
         @usableFromInline
         var node: MutableRef<StructurePathNode>
         
-        @inlinable
         @_lifetime(copy span, copy progress, copy node)
         init(unvalidatedUTF8Span span: RawSpan, progress: consuming MutableRef<ParserProgress>, node: consuming MutableRef<StructurePathNode>) {
             self.reader = .init(bytes: span, progress: progress)
             self.node = node
         }
         
-        @inlinable
         @_lifetime(copy utf8, copy progress, copy node)
         init(utf8: UTF8Span, progress: consuming MutableRef<ParserProgress>, node: consuming MutableRef<StructurePathNode>) {
             self.reader = .init(utf8: utf8, progress: progress)
@@ -64,7 +87,7 @@ extension JSONParserDeserializer {
         }
         
         /// A state that continues from `other`, which can't be used until this one is gone.
-        @inlinable
+        @usableFromInline
         @_lifetime(&other)
         init(reborrowing other: inout ParserState) {
             self.reader = .init(reborrowing: &other.reader)
@@ -72,7 +95,6 @@ extension JSONParserDeserializer {
         }
         
         /// A state that continues from `other`'s reader but is positioned at `node`, a container's own node.
-        @inlinable
         @_lifetime(&other, copy node)
         init(reborrowing other: inout ParserState, node: consuming MutableRef<StructurePathNode>) {
             self.reader = .init(reborrowing: &other.reader)
@@ -163,12 +185,7 @@ extension JSONParserDeserializer {
                     throw .deserialization(deserializationError(expectedTypeDescription: "floating point number"))
                 }
             } catch {
-                switch error {
-                case .json(let error):
-                    throw error.at(self.structurePath)
-                case .deserialization(let error):
-                    throw error
-                }
+                throw self._liftError(error)
             }
             
         }
@@ -203,12 +220,7 @@ extension JSONParserDeserializer {
                     throw .deserialization(deserializationError(expectedTypeDescription: "integer number"))
                 }
             } catch {
-                switch error {
-                case .json(let error):
-                    throw error.at(self.structurePath)
-                case .deserialization(let error):
-                    throw error
-                }
+                throw self._liftError(error)
             }
         }
         
@@ -251,12 +263,7 @@ extension JSONParserDeserializer {
                 let double = try reader.parseFloatingPoint(as: Double.self) ^^ .jsonError
                 return try visitor.visit(double) ^^ .visitorError
             } catch {
-                switch error {
-                case .json(let error):
-                    throw error.at(self.structurePath)
-                case .deserialization(let error):
-                    throw error
-                }
+                throw self._liftError(error)
             }
         }
         
@@ -286,17 +293,12 @@ extension JSONParserDeserializer {
                     throw .json(JSONError.unexpectedCharacter(ascii: byte, location: reader.sourceLocation))
                 }
             } catch {
-                switch error {
-                case .json(let error):
-                    throw error.at(self.structurePath)
-                case .deserialization(let error):
-                    throw error
-                }
+                throw self._liftError(error)
             }
         }
 
-        @frozen
-        public struct DocumentReader: ~Copyable, ~Escapable {
+        @usableFromInline
+        internal struct DocumentReader: ~Copyable, ~Escapable {
 
             @usableFromInline
             let bytes: RawSpan
@@ -350,21 +352,18 @@ extension JSONParserDeserializer {
                 readOffset == endOffset
             }
 
-            @inlinable
             @_lifetime(copy bytes, copy progress)
             init(bytes: RawSpan, progress: consuming MutableRef<ParserProgress>) {
                 self.bytes = bytes
                 self.progress = progress
             }
             
-            @inlinable
             @_lifetime(copy utf8, copy progress)
             init(utf8: UTF8Span, progress: consuming MutableRef<ParserProgress>) {
                 self.bytes = utf8.span.bytes
                 self.progress = progress
             }
             
-            @inlinable
             @_lifetime(&other)
             init(reborrowing other: inout DocumentReader) {
                 self.bytes = other.bytes
@@ -938,23 +937,6 @@ extension JSONParserDeserializer {
                 throw JSONError.unexpectedEndOfFile
             }
 
-            @frozen
-            @usableFromInline
-            enum ParsedString: ~Escapable {
-                case string(String, UTF8Span)
-                case span(UTF8Span)
-                
-                var bytes: RawSpan {
-                    @_lifetime(copy self)
-                    get {
-                        switch self {
-                        case .string(_, let span), .span(let span):
-                            span.span.bytes
-                        }
-                    }
-                }
-            }
-
             // Because this returns a ~Escapable type, throws _JSONDeserializationError to improve ergonomics at the callsite.
             @usableFromInline
             @_lifetime(copy self)
@@ -1099,7 +1081,7 @@ extension JSONParserDeserializer {
             @inlinable
             var numericalUpperBound: UInt8 { _0 &+ 10 }
 
-            @usableFromInline @frozen
+            @frozen @usableFromInline
             enum IntegerParseResult<Result: FixedWidthInteger> {
                 case pureInteger(Result)
                 case retryAsFloatingPoint
@@ -1564,7 +1546,6 @@ extension JSONParserDeserializer {
             }
 
             @_alwaysEmitIntoClient
-            @inlinable
             internal mutating func skipUTF8StringTillQuoteOrBackslashOrInvalidCharacter() throws(JSONError) -> UInt8 {
                 guard let first = peek() else {
                     throw .unexpectedEndOfFile
@@ -1765,7 +1746,7 @@ extension JSONParserDeserializer.ParserState {
         }
     }
     
-    @usableFromInline
+    @inline(never) @usableFromInline
     mutating func deserializationError(expectedTypeDescription: String) -> DeserializationError {
         // Look at the value without moving the shared reader.
         let savedOffset = reader.readOffset
