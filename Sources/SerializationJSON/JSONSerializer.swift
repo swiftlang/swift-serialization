@@ -150,8 +150,14 @@ public struct JSONSerializer {
     }
 }
 
-public struct JSONDirectSerializer: JSONSerializerProtocol, ~Copyable, ~Escapable {
-    enum StructurePathNode {
+@frozen public struct JSONDirectSerializer: JSONSerializerProtocol, ~Copyable, ~Escapable {
+    // Cold error path, kept out of line so hot functions have no opaque-layout locals (StructurePath).
+    @inline(never) @usableFromInline
+    func _liftError(_ error: JSONError, _ description: @autoclosure () -> String) -> SerializationError {
+        error.at(self.structurePath, serializationValueDescription: description())
+    }
+
+    @usableFromInline enum StructurePathNode {
         case root
         case array(Int, parent: UnsafeMutablePointer<StructurePathNode>)
         // The key is recorded as the range of its (JSON-escaped) contents in the serializer's output, not as a pointer
@@ -364,7 +370,7 @@ public struct JSONDirectSerializer: JSONSerializerProtocol, ~Copyable, ~Escapabl
         do {
             try state.writer.prepareForArray(depth: state.depth)
         } catch {
-            throw error.at(self.structurePath, serializationValueDescription: "bytes")
+            throw self._liftError(error, "bytes")
         }
         state.depth &+= 1
         return BytesSerializer(wrappingSerializer: self)
@@ -379,7 +385,7 @@ public struct JSONDirectSerializer: JSONSerializerProtocol, ~Copyable, ~Escapabl
         do {
             try state.writer.prepareForObject(depth: state.depth)
         } catch {
-            throw error.at(self.structurePath, serializationValueDescription: "dictionary")
+            throw self._liftError(error, "dictionary")
         }
         state.depth += 1
         return DictionarySerializer(wrappingSerializer: self, closesEnumCase: false)
@@ -390,7 +396,7 @@ public struct JSONDirectSerializer: JSONSerializerProtocol, ~Copyable, ~Escapabl
         do {
             try state.writer.prepareForArray(depth: state.depth)
         } catch {
-            throw error.at(self.structurePath, serializationValueDescription: "array")
+            throw self._liftError(error, "array")
         }
         state.depth += 1
         return ArraySerializer(wrappingSerializer: self)
@@ -401,7 +407,7 @@ public struct JSONDirectSerializer: JSONSerializerProtocol, ~Copyable, ~Escapabl
         do {
             try state.writer.prepareForObject(depth: state.depth)
         } catch {
-            throw error.at(self.structurePath, serializationValueDescription: "enum case named \(String(copying: name))")
+            throw self._liftError(error, "enum case named \(String(copying: name))")
         }
         state.depth += 1
         state.writer.prepareForObjectKey(first: true)
@@ -411,7 +417,7 @@ public struct JSONDirectSerializer: JSONSerializerProtocol, ~Copyable, ~Escapabl
             try state.writer.prepareForObject(depth: state.depth)
         } catch {
             state.depth -= 1
-            throw error.at(self.structurePath, serializationValueDescription: "associated values for enum case named \(String(copying: name))")
+            throw self._liftError(error, "associated values for enum case named \(String(copying: name))")
         }
         state.writer.finishObject(empty: true)
         state.depth -= 1
@@ -423,7 +429,7 @@ public struct JSONDirectSerializer: JSONSerializerProtocol, ~Copyable, ~Escapabl
         do {
             try state.writer.prepareForObject(depth: state.depth)
         } catch {
-            throw error.at(self.structurePath, serializationValueDescription: "enum case named \(String(copying: name))")
+            throw self._liftError(error, "enum case named \(String(copying: name))")
         }
         state.depth += 1
         state.writer.prepareForObjectKey(first: true)
@@ -434,7 +440,7 @@ public struct JSONDirectSerializer: JSONSerializerProtocol, ~Copyable, ~Escapabl
             try state.writer.prepareForObject(depth: state.depth)
         } catch {
             state.depth -= 1
-            throw error.at(self.structurePath, serializationValueDescription: "associated values for enum case named \(String(copying: name))")
+            throw self._liftError(error, "associated values for enum case named \(String(copying: name))")
         }
         state.depth += 1
     }
@@ -477,7 +483,7 @@ public struct JSONDirectSerializer: JSONSerializerProtocol, ~Copyable, ~Escapabl
 }
 
 extension JSONDirectSerializer {
-    struct State: ~Copyable {
+    @usableFromInline struct State: ~Copyable {
         let options: Options
         var writer: JSONWriter
         var depth: Int
@@ -628,7 +634,7 @@ extension JSONDirectSerializer {
         }
     }
    
-    public struct DictionaryKeySerializer: CommonSerializer, ~Copyable, ~Escapable {
+    @frozen public struct DictionaryKeySerializer: CommonSerializer, ~Copyable, ~Escapable {
         var innerSerializer: JSONDirectSerializer
         
         // TODO: Would prefer Never
