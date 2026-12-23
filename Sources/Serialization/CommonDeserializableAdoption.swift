@@ -239,9 +239,10 @@ extension InlineArray: CommonDeserializable where Element: CommonDeserializable 
 extension Range: CommonDeserializable where Bound: CommonDeserializable {
     public static func deserialize(from deserializer: consuming some (CommonDeserializer & ~Copyable & ~Escapable)) throws(DeserializationError) -> Range {
         var arrayDeserializer = try deserializer.beginArray()
-        // TODO: Deal with nils
-        let lowerBound = try arrayDeserializer.deserializeNext(Bound.self)!
-        let upperBound = try arrayDeserializer.deserializeNext(Bound.self)!
+        guard let lowerBound = try arrayDeserializer.deserializeNext(Bound.self),
+              let upperBound = try arrayDeserializer.deserializeNext(Bound.self) else {
+            throw .dataCorrupted(message: "Expected a lower and an upper bound for \(Range.self)")
+        }
         try arrayDeserializer.finish()
         
         guard lowerBound <= upperBound else {
@@ -256,8 +257,9 @@ extension Range: CommonDeserializable where Bound: CommonDeserializable {
 extension PartialRangeUpTo: CommonDeserializable where Bound: CommonDeserializable {
     public static func deserialize(from deserializer: consuming some (CommonDeserializer & ~Copyable & ~Escapable)) throws(DeserializationError) -> PartialRangeUpTo {
         var arrayDeserializer = try deserializer.beginArray()
-        // TODO: Deal with nils
-        let upperBound = try arrayDeserializer.deserializeNext(Bound.self)!
+        guard let upperBound = try arrayDeserializer.deserializeNext(Bound.self) else {
+            throw .dataCorrupted(message: "Expected an upper bound for \(PartialRangeUpTo.self)")
+        }
         try arrayDeserializer.finish()
         return .init(upperBound)
     }
