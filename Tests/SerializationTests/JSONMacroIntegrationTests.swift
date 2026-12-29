@@ -688,3 +688,77 @@ struct JSONRoundTripByStrategyTests {
 }
 
 
+
+// Nested structs use sibling names as written in the original declaration.
+enum NestedDeserializationFixture {
+    @JSONSerializable @JSONDeserializable @CommonSerializable @CommonDeserializable
+    struct Window: Equatable {
+        var start: Double
+    }
+
+    @JSONSerializable @JSONDeserializable @CommonSerializable @CommonDeserializable
+    struct Plan: Equatable {
+        var windows: [Window]
+        var latest: Window?
+        var count: Int
+    }
+}
+
+enum NestedJSONOnlyFixture {
+    @JSONDeserializable
+    struct Window { var start: Double }
+
+    @JSONDeserializable
+    struct Plan {
+        var windows: [Window]
+        var latest: Window?
+        var fallback: Window = Window(start: 9)
+
+        static func deserialize() -> Int { 42 }
+    }
+}
+
+enum NestedCommonOnlyFixture {
+    @CommonDeserializable
+    struct Window { var start: Double }
+
+    @CommonDeserializable
+    struct Plan { var windows: [Window] }
+}
+
+@Suite("Nested macro deserialization")
+struct NestedMacroDeserializationTests {
+    @Test func jsonOnlyWithDefaultAndOverload() throws {
+        let data = Data(#"{"windows":[{"start":2.5}]}"#.utf8)
+        let plan = try JSONDeserializer().deserialize(NestedJSONOnlyFixture.Plan.self, from: data)
+        #expect(plan.windows.first?.start == 2.5)
+        #expect(plan.latest == nil)
+        #expect(plan.fallback.start == 9)
+        #expect(NestedJSONOnlyFixture.Plan.deserialize() == 42)
+    }
+
+    @Test func commonOnly() throws {
+        let data = Data(#"{"windows":[{"start":2.5}]}"#.utf8)
+        let plan = try JSONDeserializer().deserialize(NestedCommonOnlyFixture.Plan.self, from: data)
+        #expect(plan.windows.first?.start == 2.5)
+    }
+
+    @Test func jsonRoundTrip() throws {
+        let original = NestedDeserializationFixture.Plan(
+            windows: [.init(start: 1.5)], latest: .init(start: 2.5), count: 1
+        )
+        let data = try JSONSerializer().serialize(original)
+        let decoded = try JSONDeserializer().deserialize(NestedDeserializationFixture.Plan.self, from: data)
+        #expect(decoded == original)
+    }
+
+    @Test func commonRoundTrip() throws {
+        let original = NestedDeserializationFixture.Plan(
+            windows: [.init(start: 1.5)], latest: nil, count: 1
+        )
+        func roundTrip<T: CommonSerializable & CommonDeserializable>(_ value: T) throws -> T {
+            try JSONDeserializer().deserialize(T.self, from: JSONSerializer().serialize(value))
+        }
+        #expect(try roundTrip(original) == original)
+    }
+}

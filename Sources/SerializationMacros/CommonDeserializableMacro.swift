@@ -40,3 +40,17 @@ extension CommonDeserializableMacro: ExtensionMacro {
         return fields + impl
     }
 }
+
+extension CommonDeserializableMacro: MemberMacro {
+    public static func expansion(
+        of node: AttributeSyntax,
+        providingMembersOf declaration: some DeclGroupSyntax,
+        conformingTo protocols: [TypeSyntax],
+        in context: some MacroExpansionContext
+    ) throws -> [DeclSyntax] {
+        let expansion = CommonSerializationExpansion(type: .deserializationOnly, accessLevel: accessLevel(of: declaration))
+        return makeNestedStructDeserializableMembers(
+            attachedTo: declaration, for: node, expansion: expansion, in: context
+        )
+    }
+}

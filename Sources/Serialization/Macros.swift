@@ -16,6 +16,7 @@ public macro CommonSerializable() = #externalMacro(module: "SerializationMacros"
 
 /// Experimental macro that synthesizes `CommonDeserializable` conformance.
 @attached(extension, conformances: CommonDeserializable, names: named(Fields), named(CommonFields), named(deserialize))
+@attached(member, names: named(deserialize))
 public macro CommonDeserializable() = #externalMacro(module: "SerializationMacros", type: "CommonDeserializableMacro")
 
 /// Experimental per-property marker macro for overriding the serialized key.

@@ -22,6 +22,7 @@ public macro JSONSerializable() = #externalMacro(module: "SerializationMacros", 
 
 /// Experimental macro that synthesizes `JSONDeserializable` conformance.
 @attached(extension, conformances: JSONDeserializable, names: named(Fields), named(JSONFields), named(deserialize))
+@attached(member, names: named(deserialize))
 public macro JSONDeserializable() = #externalMacro(module: "SerializationMacros", type: "JSONDeserializableMacro")
 
 @attached(peer)

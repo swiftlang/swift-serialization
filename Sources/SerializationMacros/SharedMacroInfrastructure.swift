@@ -300,6 +300,11 @@ enum SerializationTypeDeclaration {
         switch self {
         case .structDecl(let typeName, let properties):
             if let ext = SerializationMacros.makeDeserializableExtension(for: typeName, with: properties, expansion: expansion, peerInfo: peers) {
+                // Nested structs receive the implementation from the member
+                // macro so type names resolve in their original lexical scope.
+                if hasEnclosingType(in: context) {
+                    return [ext.with(\.memberBlock.members, MemberBlockItemListSyntax([]))]
+                }
                 return [ext]
             }
             return []
@@ -315,6 +320,7 @@ func extractDetailedStoredProperties(
     from members: MemberBlockSyntax,
     for node: AttributeSyntax,
     peerAttributes: AttributeListSyntax,
+    reportingDiagnostics: Bool = true,
     in context: some MacroExpansionContext
 ) -> [DetailedStoredProperty]? {
     var properties: [DetailedStoredProperty] = []
@@ -340,13 +346,15 @@ func extractDetailedStoredProperties(
         let defaultExpr = defaultValueExpression(from: varDecl.attributes)
         let aliases = deserializableAliases(from: varDecl.attributes)
         if (customKey != nil || defaultExpr != nil || !aliases.isEmpty) && varDecl.bindings.count > 1 {
-            context.diagnose(.init(
-                node: Syntax(varDecl),
-                message: SharedMacroDiagnostic.serializedNameOnMultipleBindings
-            ))
+            if reportingDiagnostics {
+                context.diagnose(.init(
+                    node: Syntax(varDecl),
+                    message: SharedMacroDiagnostic.serializedNameOnMultipleBindings
+                ))
+            }
             continue
         }
-        let (serializationStrat, deserializationStrat) = serializationStrategies(from: varDecl.attributes, for: node, hasSerializablePeer: hasSerializablePeer, in: context)
+        let (serializationStrat, deserializationStrat) = serializationStrategies(from: varDecl.attributes, for: node, hasSerializablePeer: hasSerializablePeer, reportingDiagnostics: reportingDiagnostics, in: context)
 
         for binding in varDecl.bindings {
             if let accessorBlock = binding.accessorBlock {
@@ -369,10 +377,12 @@ func extractDetailedStoredProperties(
             }
 
             guard let typeAnnotation = binding.typeAnnotation else {
-                context.diagnose(.init(
-                    node: Syntax(binding),
-                    message: SharedMacroDiagnostic.missingTypeAnnotation(macroName: node.attributeName.trimmedDescription)
-                ))
+                if reportingDiagnostics {
+                    context.diagnose(.init(
+                        node: Syntax(binding),
+                        message: SharedMacroDiagnostic.missingTypeAnnotation(macroName: node.attributeName.trimmedDescription)
+                    ))
+                }
                 return nil
             }
 
@@ -534,7 +544,7 @@ func defaultValueExpression(from attributes: AttributeListSyntax) -> String? {
     return nil
 }
 
-func serializationStrategies(from attributes: AttributeListSyntax, for macro: AttributeSyntax, hasSerializablePeer: Bool, in context: some MacroExpansionContext) -> (serialization: PropertySerializationStrategy?, deserialization: PropertySerializationStrategy?) {
+func serializationStrategies(from attributes: AttributeListSyntax, for macro: AttributeSyntax, hasSerializablePeer: Bool, reportingDiagnostics: Bool = true, in context: some MacroExpansionContext) -> (serialization: PropertySerializationStrategy?, deserialization: PropertySerializationStrategy?) {
     var serialization: PropertySerializationStrategy?
     var deserialization: PropertySerializationStrategy?
     let macroName = macro.attributeName.trimmedDescription
@@ -549,11 +559,11 @@ func serializationStrategies(from attributes: AttributeListSyntax, for macro: At
 
         switch identifierType.name.trimmedDescription {
         case "SerializeBy" where !macroIsDeserialization:
-            serialization = serializationStrategy(from: attrSyntax, in: context)
+            serialization = serializationStrategy(from: attrSyntax, reportingDiagnostics: reportingDiagnostics, in: context)
         case "SerializeBy" where hasSerializablePeer:
             sharedSerializeBy = attrSyntax
         case "DeserializeBy" where !macroIsSerialization:
-            deserialization = serializationStrategy(from: attrSyntax, in: context)
+            deserialization = serializationStrategy(from: attrSyntax, reportingDiagnostics: reportingDiagnostics, in: context)
         default: continue
         }
     }
@@ -1667,4 +1677,37 @@ func makeEnumDeserializableExtension(
         return [mainExtDecl]
     }
     return []
+}
+
+/// A nested declaration's property types and default expressions must be
+/// evaluated within its original lexical context, not at file scope.
+func hasEnclosingType(in context: some MacroExpansionContext) -> Bool {
+    context.lexicalContext.contains {
+        $0.is(StructDeclSyntax.self) || $0.is(EnumDeclSyntax.self) ||
+        $0.is(ClassDeclSyntax.self) || $0.is(ActorDeclSyntax.self) ||
+        $0.is(ExtensionDeclSyntax.self)
+    }
+}
+
+func makeNestedStructDeserializableMembers(
+    attachedTo declaration: some DeclGroupSyntax,
+    for node: AttributeSyntax,
+    expansion: some SerializationExpansion,
+    in context: some MacroExpansionContext
+) -> [DeclSyntax] {
+    guard let structDecl = declaration.as(StructDeclSyntax.self),
+          hasEnclosingType(in: context),
+          let properties = extractDetailedStoredProperties(
+            from: declaration.memberBlock, for: node,
+            peerAttributes: declaration.attributes, reportingDiagnostics: false, in: context
+          ) else {
+        return []
+    }
+    let peers = detectPeerMacros(node: node, declaration: declaration, expansion: expansion)
+    guard let ext = makeDeserializableExtension(
+        for: structDecl.name, with: properties, expansion: expansion, peerInfo: peers
+    ) else {
+        return []
+    }
+    return ext.memberBlock.members.map(\.decl)
 }
