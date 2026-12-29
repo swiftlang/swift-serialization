@@ -171,9 +171,28 @@ internal struct CommonPrimitiveVisitor: CommonDeserializationVisitor {
 }
 
 #if !hasFeature(Embedded)
+/// Iterates over legacy array elements or the unsigned elements of a byte string.
+internal enum LegacyCodableArrayIterator: IteratorProtocol {
+    case array(Array<LegacyCodablePrimitive>.Iterator)
+    case bytes(Array<UInt8>.Iterator)
+
+    mutating func next() -> LegacyCodablePrimitive? {
+        switch self {
+        case .array(var iterator):
+            let value = iterator.next()
+            self = .array(iterator)
+            return value
+        case .bytes(var iterator):
+            let value = iterator.next()
+            self = .bytes(iterator)
+            return value.map { .uint64(UInt64($0)) }
+        }
+    }
+}
+
 /// Conformance that allows deserialization Decodable types in a CommonDeserializer.
 extension LegacyCodablePrimitive: AdaptableDecodableValue {
-    typealias ArrayIterator = Array<LegacyCodablePrimitive>.Iterator
+    typealias ArrayIterator = LegacyCodableArrayIterator
     
     func decodeNil(context: AdaptorDecodableValueContext<LegacyCodablePrimitive>) -> Bool {
         if case .null = self {
@@ -538,11 +557,15 @@ extension LegacyCodablePrimitive: AdaptableDecodableValue {
         throw DeserializationError.dataCorrupted(message: "Expected dictionary but found \(self)")
     }
     
-    func makeArrayIterator(context: AdaptorDecodableValueContext<LegacyCodablePrimitive>) throws -> (Array<LegacyCodablePrimitive>.Iterator, countHint: Int?) {
-        if case .array(let elements) = self {
-            return (elements.makeIterator(), elements.count)
+    func makeArrayIterator(context: AdaptorDecodableValueContext<LegacyCodablePrimitive>) throws -> (ArrayIterator, countHint: Int?) {
+        switch self {
+        case .array(let elements):
+            return (.array(elements.makeIterator()), elements.count)
+        case .bytes(let bytes):
+            return (.bytes(bytes.makeIterator()), bytes.count)
+        default:
+            throw DeserializationError.dataCorrupted(message: "Expected array but found \(self)")
         }
-        throw DeserializationError.dataCorrupted(message: "Expected array but found \(self)")
     }
 }
 #endif
