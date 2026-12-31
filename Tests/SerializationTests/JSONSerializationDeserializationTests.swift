@@ -1933,6 +1933,49 @@ struct JSONSerializationDeserializationTests {
             #expect(#"{"test":{}}"# == String(data: nothingDict, encoding: .utf8))
         }
     }
+
+    // A JSON object member is a string key and a value, so calls that would leave one out throw
+    // instead of writing `{"a"}`, `{"a","b":1}` or `{:1}`.
+    @Test func unpairedDictionaryKeysAndValuesThrow() {
+        struct Entries : CommonSerializable {
+            enum Call { case key(String), keyWritingNothing, value, valueForKey(String) }
+            let calls: [Call]
+
+            func serialize(to serializer: consuming some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {
+                var dictSerializer = try serializer.beginDictionary(pairCount: nil)
+                for call in calls {
+                    switch call {
+                    case .key(let key): try dictSerializer.keySerializer().serialize(key)
+                    case .keyWritingNothing: try dictSerializer.keySerializer().serialize(SerializesNothing())
+                    case .value: try dictSerializer.valueSerializer().serialize(1)
+                    case .valueForKey(let key): try dictSerializer.serialize(key: key, value: 1)
+                    }
+                }
+                try dictSerializer.finish()
+            }
+        }
+        struct SerializesNothing : CommonSerializable {
+            func serialize(to serializer: consuming some CommonSerializer & ~Copyable & ~Escapable) throws(SerializationError) {}
+        }
+
+        #expect(throws: Never.self) {
+            let paired = try JSONSerializer().serialize(Entries(calls: [.key("a"), .value, .valueForKey("b")]))
+            #expect(#"{"a":1,"b":1}"# == String(data: paired, encoding: .utf8))
+        }
+
+        let unpaired: [[Entries.Call]] = [
+            [.key("a")],
+            [.key("a"), .key("b"), .value],
+            [.key("a"), .valueForKey("b")],
+            [.value],
+            [.keyWritingNothing, .value],
+        ]
+        for calls in unpaired {
+            #expect(throws: SerializationError.self, "\(calls)") {
+                _ = try JSONSerializer().serialize(Entries(calls: calls))
+            }
+        }
+    }
     
     @Test func redundantKeys() throws {
         // NOTE: This API is different than Encodable. Redundant keys are ALL recorded in the output, unless the given serializer specifically states that it does the additional work to unique keys.

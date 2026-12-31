@@ -521,6 +521,8 @@ extension JSONDirectSerializer {
         let depth: Int
         // Output offset where the last value slot started, or -1. Checked lazily: an empty slot becomes `{}`.
         var pendingSlot: Int = -1
+        // Output offset where the key from `keySerializer()` started, or -1 when no key is waiting for its value.
+        var pendingKey: Int = -1
         // The dictionary holds an enum case's associated values; `finish()` also closes the `{"case":` wrapper.
         let closesEnumCase: Bool
         
@@ -569,14 +571,19 @@ extension JSONDirectSerializer {
         
         @_lifetime(&self)
         public mutating func keySerializer() throws(SerializationError) -> DictionaryKeySerializer {
+            guard pendingKey < 0 else { throw .custom("keySerializer() was called again before valueSerializer()", at: structurePath) }
             settle()
             innerSerializer.state.writer.prepareForObjectKey(first: !serializedFirstKey)
             serializedFirstKey = true
+            pendingKey = innerSerializer.state.writer.data.count
             return DictionaryKeySerializer(innerSerializer: childSerializer())
         }
         
         @_lifetime(&self)
         public mutating func valueSerializer() throws(SerializationError) -> JSONDirectSerializer {
+            guard pendingKey >= 0 else { throw .custom("valueSerializer() must follow keySerializer()", at: structurePath) }
+            guard innerSerializer.state.writer.data.count > pendingKey else { throw .custom("The key serialized nothing", at: structurePath) }
+            pendingKey = -1
             settle()
             innerSerializer.state.writer.prepareForObjectValue()
             pendingSlot = innerSerializer.state.writer.data.count
@@ -585,6 +592,7 @@ extension JSONDirectSerializer {
         
         @_lifetime(&self, copy key)
         public mutating func valueSerializer(forKey key: UTF8Span, checkForEscapes: Bool) throws(SerializationError) -> JSONDirectSerializer {
+            guard pendingKey < 0 else { throw .custom("keySerializer() was not followed by valueSerializer()", at: structurePath) }
             writeKey(key, checkForEscapes: checkForEscapes)
             return childSerializer()
         }
@@ -597,6 +605,7 @@ extension JSONDirectSerializer {
         }
         
         public consuming func finish() throws(SerializationError) {
+            guard pendingKey < 0 else { throw .custom("keySerializer() was not followed by valueSerializer()", at: structurePath) }
             if pendingSlot >= 0 {
                 innerSerializer.state.fillEmptySlot(since: pendingSlot)
             }
