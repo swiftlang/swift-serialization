@@ -155,6 +155,20 @@ struct Request {
 `@CommonSerializable` and `@CommonDeserializable` conformances work with any supported format. If a type is intended for a specific format and needs improved performance and/or features that only one format has, macros like `@JSONSerializable` and `@JSONDeserializable` derive conformances that are specific to JSON, such as access to a number's exact JSON representation.
 Support for other formats is planned, but other packages are welcome to independently implement their own protocols and macros in the same manner as this package's JSON support.
 
+A `CommonDeserializer` returns values whose lifetimes depend on it, which the conforming type declares with `@_lifetime`, so its target needs the `Lifetimes` experimental feature:
+
+```swift
+.target(
+    name: "MyFormat",
+    dependencies: [
+        .product(name: "Serialization", package: "swift-serialization")
+    ],
+    swiftSettings: [.enableExperimentalFeature("Lifetimes")]
+)
+```
+
+The deserializer has to be `~Escapable`, as `JSONParserDeserializer` is. `deserializeString(_:)`, `deserializeBytes(_:)` and `deserializeAny(_:)` copy their result's lifetime from the deserializer, and an escapable type has no lifetime to copy.
+
 ### Cross-Platform Support
 
 Swift Serialization targets the following platforms:
